@@ -28,7 +28,12 @@ def select_points(key):
     counts=sorted({x["pc"] for x in s["sites"].values()})
     group=st.selectbox("Lọc nhóm số PC",["Chọn từng điểm"]+counts,key=key+"group")
     eligible=[k for k,x in s["sites"].items() if group=="Chọn từng điểm" or x["pc"]==group]
-    choices=st.multiselect("Danh sách điểm được chọn (không tự chọn toàn bộ)",eligible,format_func=point_label,key=key+"points"+str(group))
+    if group!="Chọn từng điểm" and st.checkbox(f"Chọn toàn bộ {len(eligible)} điểm thuộc nhóm {group} PC",key=key+"whole"+str(group)):
+        choices=eligible
+        with st.expander("Xem danh sách đã chọn"):
+            st.dataframe([{"Mã điểm":p,"Tên điểm":point_label(p)} for p in choices],hide_index=True)
+    else:
+        choices=st.multiselect("Danh sách điểm được chọn",eligible,format_func=point_label,key=key+"points"+str(group))
     return choices
 def amount_input(label,item,key=None,value=None):
     if item["integer"]:return st.number_input(label,min_value=0,step=1,value=int(value or 0),key=key)
