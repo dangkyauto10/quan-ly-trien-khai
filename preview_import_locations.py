@@ -25,7 +25,7 @@ _HEADER_TOKENS = (
 
 
 def normalize_name(value):
-    return " ".join(unicodedata.normalize("NFKC", str(value or "")).casefold().split())
+    return " ".join(unicodedata.normalize("NFKC", str(value or "")).casefold().replace(",", " ").split())
 
 
 def is_header(text):

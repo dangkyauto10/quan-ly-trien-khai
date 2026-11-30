@@ -11,6 +11,8 @@ import hashlib
 import time
 import threading
 from preview_site_search import search_assigned_site
+from v2_checked_append import checked_append, AppendUnconfirmed
+from v2_revoke_allocation import revoke_plan
 import unicodedata
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
@@ -566,6 +568,7 @@ st.markdown(f"""
     <span class="tdv-hero-name" lang="vi">QU&#7842;N L&#221; D&#7920; &#193;N</span>
   </div>
   <div class="tdv-hero-subtitle">( Hệ thống Điều hành - Triển khai )</div>
+  <div class="tdv-preview-tag">Bản nâng cấp nghiệp vụ · 30/11/2026</div>
 </div>
 """, unsafe_allow_html=True)
 
@@ -802,9 +805,10 @@ def sheet(name):
     return client()[0].worksheet(name)
 
 def append(name, values):
-    sheet(name).append_row([str(v) if v is not None else "" for v in values],
-                           value_input_option="RAW")
-    read_sheet.clear()
+    try:
+        checked_append(sheet(name),name,[[str(v) if v is not None else "" for v in values]])
+    finally:
+        read_sheet.clear()
 
 def audit(actor, action, target, target_id, result, detail=""):
     try:
@@ -1244,8 +1248,7 @@ def register(on_behalf=False):
                                           specialty,vehicle,"Chờ duyệt",
                                           "","","",project,submitter]
                             if on_behalf:
-                                sheet("DANG_KY_THANH_VIEN").append_row(
-                                    registration,value_input_option="RAW")
+                                checked_append(sheet("DANG_KY_THANH_VIEN"),"DANG_KY_THANH_VIEN",[registration])
                                 notice="ADMIN cần cấp mật khẩu riêng sau khi duyệt."
                             else:
                                 pending=pending_row(rid,project,desired_password,now())
@@ -1383,7 +1386,7 @@ def bulk_import_locations():
             payload.append([point_id, project, name, "", "", "", "", "", "",
                             "Hoạt động", "Nhập từ " + upload.name[:80]])
         try:
-            sheet("DANH_SACH_DIEM").append_rows(payload, value_input_option="RAW")
+            checked_append(sheet("DANH_SACH_DIEM"),"DANH_SACH_DIEM",payload)
             read_sheet.clear()
             audit(auth()["username"], "NHẬP ĐỊA ĐIỂM", "DANH_SACH_DIEM", project,
                   "OK", f"{len(final)} điểm từ tệp {upload.name[:80]}")
@@ -1420,6 +1423,17 @@ def projects_and_inventory():
             ids, key="master_sticky_project")
         st.caption(f"Đang ghi dữ liệu vào dự án: {project}. "
                    "Khi nhập phiếu mới, kiểm tra mã dự án trước khi bấm LƯU.")
+    existing_item = None
+    if choice == "Hàng nhập kho":
+        prior_receipts = [r for r in read_sheet("NHAP_KHO") if r.get("Mã dự án")==project and r.get("SKU")]
+        by_sku = {}
+        for r in prior_receipts:
+            by_sku.setdefault(r["SKU"],r)
+        if by_sku:
+            selected_sku = st.selectbox("Chọn hàng để nhập bổ sung",[""]+sorted(by_sku),
+                format_func=lambda k: "— Nhập mặt hàng mới —" if not k else f"{k} • {by_sku[k].get('Tên hàng hóa','')}",
+                key=f"receipt_sku_{project}")
+            existing_item = by_sku.get(selected_sku)
     with st.form("new_master", clear_on_submit=True):
         if choice == "Dự án":
             code = st.text_input("Mã dự án")
@@ -1434,10 +1448,16 @@ def projects_and_inventory():
             latitude = st.text_input("Vĩ độ (nếu có)")
             longitude = st.text_input("Kinh độ (nếu có)")
         else:
-            sku = st.text_input("SKU")
-            name = st.text_input("Tên hàng hóa")
-            unit = st.text_input("ĐVT")
-            quantity = st.number_input("Số lượng THỰC NHẬN", min_value=0.0, step=1.0)
+            if existing_item:
+                sku = existing_item["SKU"]
+                name = existing_item.get("Tên hàng hóa","")
+                unit = existing_item.get("Đơn vị tính","")
+                st.write(f"**SKU:** {sku} · **Tên hàng:** {name} · **ĐVT:** {unit}")
+            else:
+                sku = st.text_input("SKU")
+                name = st.text_input("Tên hàng hóa")
+                unit = st.text_input("ĐVT")
+            quantity = st.number_input("Số lượng THỰC NHẬN", min_value=0.0, step=1.0, format="%g")
         if st.form_submit_button("LƯU", use_container_width=True):
             try:
                 if choice == "Dự án":
@@ -1450,12 +1470,19 @@ def projects_and_inventory():
                     url="https://www.google.com/maps/search/?api=1&query="+quote(", ".join(filter(None,[name,address,province])))
                     append("DANH_SACH_DIEM",[code,project,name,address,province,route,latitude,longitude,url,"Hoạt động",""])
                 else:
+                    sku,name,unit=(str(v).strip() for v in (sku,name,unit))
                     if not sku or not name or not unit or quantity <= 0:
                         fail("Thiếu thông tin hoặc SLHH không hợp lệ.")
+                    latest=[r for r in read_sheet_live("NHAP_KHO") if r.get("Mã dự án")==project]
+                    related=[r for r in latest if str(r.get("SKU","")).strip().casefold()==sku.casefold()]
+                    if related and any((r.get("SKU"),r.get("Tên hàng hóa"),r.get("Đơn vị tính"))!=(sku,name,unit) for r in related):
+                        fail("SKU đã có nhưng tên hoặc ĐVT không khớp. Chọn SKU cũ hoặc đối soát kho, không tạo biến thể.")
                     append("NHAP_KHO",["NK-"+uuid.uuid4().hex[:12].upper(),project,now(),sku,name,unit,quantity,"",auth()["username"],""])
                 audit(auth()["username"],"THÊM DANH MỤC",choice,code if choice != "Hàng nhập kho" else sku,"OK")
                 read_sheet.clear()
                 st.success("Đã lưu vào Google Sheets DỰ ÁN.")
+            except AppendUnconfirmed as e:
+                st.error(str(e))
             except Exception as e:
                 st.error(f"Lưu thất bại: {type(e).__name__}")
     if choice == "Hàng nhập kho":
@@ -1622,15 +1649,19 @@ def allocate_bulk():
                    f"Kho còn khả dụng để phân bổ: {item['remaining']:g}")
         defaults[sku]=st.number_input(
             f"Số lượng {sku} / mỗi điểm ({item['unit']})",
-            min_value=0.0,value=0.0,step=1.0,format="%.3f",
+            min_value=0.0,value=0.0,step=1.0,format="%g",
             key=f"bulk_default_{project}_{sku}")
 
     st.markdown("#### 2. Chọn nhóm xã/đơn vị có cùng định mức")
     method=st.radio("Cách chọn danh sách điểm theo hồ sơ thầu",
         ["🔎 Gõ tìm tên / mã điểm", "📋 Dán danh sách từ hợp đồng",
          "📄 Nạp danh sách Excel", "☑️ Chọn tất cả điểm chưa phân bổ"],
+        index=None,
         key=f"bulk_method_{project}")
     issues=[]
+    if method is None:
+        st.info("Chọn phương thức chọn điểm; APP không tự chọn toàn bộ.")
+        return
     if method.startswith("🔎"):
         chosen_ids=st.multiselect(
             "Địa điểm nhận bộ hàng hóa trên",
@@ -1665,7 +1696,9 @@ def allocate_bulk():
     else:
         has_any={r.get("Mã điểm") for r in allocations
                  if r.get("Mã dự án")==project and r.get("SKU")}
-        chosen_ids=[pid for pid in point_ids if pid not in has_any]
+        eligible=[pid for pid in point_ids if pid not in has_any]
+        confirmed_all=st.checkbox(f"Chủ động chọn TOÀN BỘ {len(eligible)} điểm chưa phân bổ",key=f"bulk_all_explicit_{project}_{len(eligible)}")
+        chosen_ids=eligible if confirmed_all else []
         st.caption("Chỉ chọn điểm chưa có SKU nào được phân bổ. "
                    "Điểm đã phân bổ một phần phải kiểm tra riêng.")
 
@@ -1743,7 +1776,7 @@ def allocate_bulk():
                 "Mã điểm":st.column_config.TextColumn("Mã điểm"),
                 "Tên địa điểm":st.column_config.TextColumn("Địa điểm"),
                 **{sku:st.column_config.NumberColumn(
-                    sku, min_value=0.0, step=1.0, format="%.3f")
+                    sku, min_value=0.0, step=1.0, format="%g")
                    for sku in skus}
             })
         exception_rows = edited.to_dict("records") if hasattr(edited,"to_dict") else edited
@@ -1768,7 +1801,7 @@ def allocate_bulk():
     st.caption(f"Dự kiến ghi {len(candidates)} dòng vào KHO_PHAN_BO; "
                f"phát sinh tương ứng nhiệm vụ VC và KTV. "
                f"Địa điểm được chọn: {len(chosen_ids)}; ngoại lệ: {len(exceptions)}.")
-    with st.expander("Xem toàn bộ ma trận địa điểm × SKU",expanded=False):
+    with st.expander("Xem toàn bộ ma trận địa điểm × SKU",expanded=True):
         display_centered_table([{"Mã điểm":r["Mã điểm"],"Địa điểm":r["Tên địa điểm"],
                        **{sku:float(r["quantities"][sku]) for sku in skus}}
                       for r in plan],hide_index=True,use_container_width=True)
@@ -1793,13 +1826,17 @@ def allocate_bulk():
         project,tuple(sorted(chosen_ids)),
         tuple((r["Mã điểm"],tuple(sorted(r["quantities"].items()))) for r in plan)
     )).encode("utf-8")).hexdigest()[:16]
+    expected_count=st.number_input("Nhập số địa điểm thực sự cần phân bổ theo hồ sơ thầu (không tự điền)",min_value=0,step=1,value=0,key=f"bulk_expected_{project}")
+    candidate_count=len({p for p,s,q in candidates})
+    if expected_count!=len(chosen_ids) or expected_count!=candidate_count:
+        st.warning(f"Số điểm cần xác nhận: {expected_count}; đã chọn: {len(chosen_ids)}; có hàng: {candidate_count}. Chưa cho phép ghi.")
     accepted=st.checkbox(
         f"Tôi đã kiểm tra {len(chosen_ids)} điểm, định mức SKU, tồn khả dụng "
         "và xác nhận đúng hồ sơ thầu.",
         key=f"bulk_approved_{basket_signature}")
     if not st.button("✅ XÁC NHẬN PHÂN BỔ HÀNG LOẠT",
                      key=f"bulk_confirm_{project}",type="primary",
-                     use_container_width=True,disabled=not accepted):
+                     use_container_width=True,disabled=not accepted or expected_count!=len(chosen_ids) or expected_count!=candidate_count):
         return
     # A single atomic Google Sheets batch contains the data for all tables.
     # Re-read live without cached data immediately before commit.
@@ -1822,6 +1859,9 @@ def allocate_bulk():
             return
         live_errors, live_candidates, live_totals = verify_plan(
             project,plan,live_inventory,live_allocations,live_points)
+        if len({p for p,s,q in live_candidates})!=expected_count or list(live_candidates)!=list(candidates):
+            st.error("Danh sách hoặc định mức vừa thay đổi; không ghi.")
+            return
         if live_errors:
             for issue in live_errors[:8]:
                 st.error(issue)
@@ -1862,15 +1902,52 @@ def allocate():
     mode=st.radio("Cách phân bổ",[
         "Hàng loạt – định mức chung + ngoại lệ",
         "Theo từng địa điểm (cách cũ)",
-        "Điều chỉnh phân bổ đã ghi (ADMIN)"
+        "Điều chỉnh phân bổ đã ghi (ADMIN)",
+        "Thu hồi đợt phân bổ chưa thực hiện (ADMIN)"
     ],key="allocation_mode")
     if mode.startswith("Hàng loạt"):
         allocate_bulk()
     elif mode.startswith("Điều chỉnh"):
         adjust_allocated_quantities()
+    elif mode.startswith("Thu hồi"):
+        revoke_allocated_batch()
     else:
         allocate_single()
 
+
+def revoke_allocated_batch():
+    require_role("ADMIN")
+    st.subheader("THU HỒI RIÊNG ĐỢT PHÂN BỔ")
+    st.caption("Không xóa dự án, địa điểm, phiếu nhập hoặc đội. Chỉ thu hồi khi chưa giao/lắp và chưa có chứng từ.")
+    projects=[r["Mã dự án"] for r in read_sheet_live("DANH_SACH_DU_AN") if r.get("Mã dự án")]
+    if not projects:return
+    project=st.selectbox("Dự án",projects,key="revoke_project")
+    tables=("DM_CHUAN","KHO_PHAN_BO","VAN_CHUYEN","LAP_DAT","TIEN_DO","BAO_CAO_TRIEN_KHAI","BAN_GIAO_TAP_KET")
+    rows=read_sheet_live("KHO_PHAN_BO")
+    batches=sorted({allocation_batch_code(r) for r in rows if r.get("Mã dự án")==project and allocation_batch_code(r)})
+    if not batches:st.info("Chưa có đợt phân bổ.");return
+    batch=st.selectbox("Mã đợt cần thu hồi",batches,index=None,key="revoke_batch")
+    if not batch:return
+    selected=[r for r in rows if r.get("Mã dự án")==project and allocation_batch_code(r)==batch]
+    st.write(f"{len(selected)} dòng • {len({r.get('Mã điểm') for r in selected})} địa điểm")
+    display_centered_table([{k:r.get(k,"") for k in ("Mã điểm","SKU","SL phân bổ","ĐVT","Mã phân bổ")} for r in selected],hide_index=True,use_container_width=True)
+    signature=hashlib.sha256(repr((project,batch,selected)).encode()).hexdigest()[:16]
+    confirmation=st.text_input("Nhập đúng mã đợt để xác nhận",key="revoke_code_"+signature)
+    if not st.button("THU HỒI ĐỢT",disabled=confirmation!=batch,key="revoke_commit_"+signature):return
+    try:
+        snap={t:read_sheet_live(t) for t in tables}
+        current=[r for r in snap["KHO_PHAN_BO"] if r.get("Mã dự án")==project and allocation_batch_code(r)==batch]
+        if current!=selected:raise ValueError("Đợt đã thay đổi, lập lại đối soát.")
+        spreadsheet=client()[0]
+        ids={t:spreadsheet.worksheet(t).id for t in (*tables[:5],"NHAT_KY_HE_THONG")}
+        requests,n,points=revoke_plan(project,batch,snap,ids,auth()["username"],now())
+        spreadsheet.batch_update({"requests":requests})
+        read_sheet.clear()
+        if any(r.get("Mã dự án")==project and allocation_batch_code(r)==batch for r in read_sheet_live("KHO_PHAN_BO")):
+            raise RuntimeError("Chưa xác nhận thu hồi.")
+        st.success(f"Đã thu hồi {n} dòng tại {points} điểm. Phiếu nhập được giữ nguyên.")
+    except ValueError as exc:st.error(str(exc))
+    except Exception:st.error("Chưa xác nhận kết quả thu hồi. Không thao tác lại trước khi đối soát.")
 
 def adjust_allocated_quantities():
     """ADMIN adjusts untouched project allocations, on phone or desktop."""
@@ -1946,7 +2023,7 @@ def adjust_allocated_quantities():
     ).hexdigest()[:12]
     new_qty = st.number_input(
         "5. ADMIN NHẬP SỐ LƯỢNG ĐÚNG CHO MỖI ĐỊA ĐIỂM ĐÃ CHỌN",
-        min_value=0.001, value=None, step=1.0, format="%.3f",
+        min_value=0.001, value=None, step=1.0, format="%g",
         placeholder="ADMIN nhập số lượng đúng",
         key=f"adjust_qty_{selection_fingerprint}")
     if new_qty is None:
@@ -3297,8 +3374,7 @@ def hub_admin():
                     area.strip(),hub.strip(),address.strip(),
                     giver.strip(),paper.strip(),urls[0],now(),
                     vc_team_id=vc_team["Mã đội"])
-                sheet("BAN_GIAO_TAP_KET").append_rows(rows,
-                                                      value_input_option="RAW")
+                checked_append(sheet("BAN_GIAO_TAP_KET"),"BAN_GIAO_TAP_KET",rows)
                 read_sheet.clear()
                 audit(auth()["username"],"BÀN GIAO TẬP KẾT",
                       "BAN_GIAO_TAP_KET",batch,"OK",
@@ -3752,7 +3828,7 @@ def report():
                      ". ADMIN cần chọn/xác minh đúng thư mục trong mục "
                      "“Kết nối thư mục ảnh DỰ ÁN” trước khi gửi.")
             return
-        eligible=(bool(photos) and len(photos)<=10
+        eligible=(bool(photos) and len(photos)<=5
                   and (not require_gps or (lat is not None and lon is not None)))
         if not eligible:
             st.info("Cần ảnh và" + (" GPS check-in." if require_gps else " đúng số ảnh quy định."))

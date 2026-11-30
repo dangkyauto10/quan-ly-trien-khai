@@ -18,6 +18,11 @@ def normalized(value):
     return re.sub(r"\s+", " ", raw).strip()
 
 
+def comma_normalized(value):
+    # Only ignore commas and whitespace; do not remove digits or hyphens.
+    return normalized(str(value or "").replace(",", " "))
+
+
 def match_contract_locations(project, all_points, contract_lines):
     """Match newline-separated names/codes against exact project catalog.
 
@@ -25,6 +30,7 @@ def match_contract_locations(project, all_points, contract_lines):
     """
     catalog = {}
     refs = defaultdict(set)
+    comma_refs = defaultdict(set)
     for p in all_points:
         pid = str(p.get("Mã điểm", "")).strip()
         if p.get("Mã dự án") != project or not pid or p.get("Trạng thái") != "Hoạt động":
@@ -36,13 +42,21 @@ def match_contract_locations(project, all_points, contract_lines):
             key = normalized(label)
             if key:
                 refs[key].add(pid)
+        name_key = comma_normalized(p.get("Tên xã/phường/đơn vị", ""))
+        if name_key:
+            comma_refs[name_key].add(pid)
     found, seen, issues = [], set(), []
     for idx, text in enumerate(contract_lines, 1):
         line = str(text or "").strip()
         if not line:
             continue
         key = normalized(line)
-        matched = sorted(refs.get(key, []))
+        # IDs always take precedence. Name normalization must be unambiguous
+        # even when one spelling is an exact match.
+        if line in catalog:
+            matched = [line]
+        else:
+            matched = sorted(set(refs.get(key, ())) | set(comma_refs.get(comma_normalized(line), ())))
         if not matched:
             issues.append(f"Dòng {idx}: không tìm thấy địa điểm '{line}' trong dự án.")
         elif len(matched) != 1:
