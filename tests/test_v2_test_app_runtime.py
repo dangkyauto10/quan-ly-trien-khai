@@ -18,7 +18,7 @@ class V2EntryTests(unittest.TestCase):
         next(b for b in app.button if b.label=="Thêm một điểm").click().run()
         self.assertFalse(app.exception)
         self.assertEqual(app.session_state["v2_workflow_state"]["sites"]["P1"]["pc"],6)
-        nav=next(r for r in app.radio if r.label=="Nghiệp vụ")
+        nav=next(r for r in app.selectbox if r.label=="CHỌN CHỨC NĂNG")
         nav.set_value("2. Danh mục và nhập kho").run()
         self.assertFalse(app.exception)
         next(x for x in app.text_input if x.label=="SKU").set_value("SW")
@@ -31,6 +31,6 @@ class V2EntryTests(unittest.TestCase):
         self.assertFalse(app.exception)
         self.assertEqual(len(app.session_state["v2_workflow_state"]["receipts"]),1)
         for menu in ["3. Định mức hồ sơ thầu","4. Phân bổ và thu hồi","5. Đội và phân công","6. Báo cáo và bàn giao","7. Tiến độ và đối soát"]:
-            next(r for r in app.radio if r.label=="Nghiệp vụ").set_value(menu).run()
+            next(r for r in app.selectbox if r.label=="CHỌN CHỨC NĂNG").set_value(menu).run()
             self.assertFalse(app.exception,menu)
 if __name__=="__main__":unittest.main()
