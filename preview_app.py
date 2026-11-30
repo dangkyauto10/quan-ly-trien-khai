@@ -11,6 +11,7 @@ import hashlib
 import time
 import threading
 from preview_site_search import search_assigned_site
+from v2_checked_append import checked_append, AppendUnconfirmed
 import unicodedata
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
@@ -807,9 +808,10 @@ def sheet(name):
     return client()[0].worksheet(name)
 
 def append(name, values):
-    sheet(name).append_row([str(v) if v is not None else "" for v in values],
-                           value_input_option="RAW")
-    read_sheet.clear()
+    try:
+        checked_append(sheet(name),name,[[str(v) if v is not None else "" for v in values]])
+    finally:
+        read_sheet.clear()
 
 def audit(actor, action, target, target_id, result, detail=""):
     try:
@@ -1249,8 +1251,7 @@ def register(on_behalf=False):
                                           specialty,vehicle,"Chờ duyệt",
                                           "","","",project,submitter]
                             if on_behalf:
-                                sheet("DANG_KY_THANH_VIEN").append_row(
-                                    registration,value_input_option="RAW")
+                                checked_append(sheet("DANG_KY_THANH_VIEN"),"DANG_KY_THANH_VIEN",[registration])
                                 notice="ADMIN cần cấp mật khẩu riêng sau khi duyệt."
                             else:
                                 pending=pending_row(rid,project,desired_password,now())
@@ -1388,7 +1389,7 @@ def bulk_import_locations():
             payload.append([point_id, project, name, "", "", "", "", "", "",
                             "Hoạt động", "Nhập từ " + upload.name[:80]])
         try:
-            sheet("DANH_SACH_DIEM").append_rows(payload, value_input_option="RAW")
+            checked_append(sheet("DANH_SACH_DIEM"),"DANH_SACH_DIEM",payload)
             read_sheet.clear()
             audit(auth()["username"], "NHẬP ĐỊA ĐIỂM", "DANH_SACH_DIEM", project,
                   "OK", f"{len(final)} điểm từ tệp {upload.name[:80]}")
@@ -1461,6 +1462,8 @@ def projects_and_inventory():
                 audit(auth()["username"],"THÊM DANH MỤC",choice,code if choice != "Hàng nhập kho" else sku,"OK")
                 read_sheet.clear()
                 st.success("Đã lưu vào Google Sheets DỰ ÁN.")
+            except AppendUnconfirmed as e:
+                st.error(str(e))
             except Exception as e:
                 st.error(f"Lưu thất bại: {type(e).__name__}")
     if choice == "Hàng nhập kho":
@@ -3302,8 +3305,7 @@ def hub_admin():
                     area.strip(),hub.strip(),address.strip(),
                     giver.strip(),paper.strip(),urls[0],now(),
                     vc_team_id=vc_team["Mã đội"])
-                sheet("BAN_GIAO_TAP_KET").append_rows(rows,
-                                                      value_input_option="RAW")
+                checked_append(sheet("BAN_GIAO_TAP_KET"),"BAN_GIAO_TAP_KET",rows)
                 read_sheet.clear()
                 audit(auth()["username"],"BÀN GIAO TẬP KẾT",
                       "BAN_GIAO_TAP_KET",batch,"OK",
