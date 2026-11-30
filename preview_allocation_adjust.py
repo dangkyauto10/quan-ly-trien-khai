@@ -54,7 +54,8 @@ def _unstarted(task, expected, label):
     if "Trạng thái" not in fields:
         raise ValueError(f"{label}: thiếu cột trạng thái.")
     following = fields[fields.index("Trạng thái") + 1:]
-    if any(str(task.get(field, "")).strip() for field in following if field != "_row"):
+    if any(str(task.get(field, "")).strip() for field in following
+           if field not in ("_row", "Tên xã/phường/đơn vị")):
         raise ValueError(f"{label}: đã có chứng từ/thời điểm; cần đối soát riêng.")
 
 
