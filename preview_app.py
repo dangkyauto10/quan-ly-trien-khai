@@ -1826,17 +1826,23 @@ def allocate_bulk():
         project,tuple(sorted(chosen_ids)),
         tuple((r["Mã điểm"],tuple(sorted(r["quantities"].items()))) for r in plan)
     )).encode("utf-8")).hexdigest()[:16]
-    expected_count=st.number_input("Nhập số địa điểm thực sự cần phân bổ theo hồ sơ thầu (không tự điền)",min_value=0,step=1,value=0,key=f"bulk_expected_{project}")
-    candidate_count=len({p for p,s,q in candidates})
-    if expected_count!=len(chosen_ids) or expected_count!=candidate_count:
-        st.warning(f"Số điểm cần xác nhận: {expected_count}; đã chọn: {len(chosen_ids)}; có hàng: {candidate_count}. Chưa cho phép ghi.")
+    expected_count=len(chosen_ids)
+    candidate_points={p for p,s,q in candidates}
+    candidate_count=len(candidate_points)
+    selection_ok=(bool(chosen_ids) and expected_count==len(set(chosen_ids))
+                  and candidate_points==set(chosen_ids))
+    st.info(f"Đã chọn {expected_count} địa điểm • {len(candidates)} dòng hàng dự kiến phân bổ.")
+    if not selection_ok:
+        st.warning(f"Đã chọn {expected_count} điểm nhưng chỉ {candidate_count} điểm có hàng. Kiểm tra lại danh sách trước khi ghi.")
     accepted=st.checkbox(
         f"Tôi đã kiểm tra {len(chosen_ids)} điểm, định mức SKU, tồn khả dụng "
         "và xác nhận đúng hồ sơ thầu.",
         key=f"bulk_approved_{basket_signature}")
     if not st.button("✅ XÁC NHẬN PHÂN BỔ HÀNG LOẠT",
                      key=f"bulk_confirm_{project}",type="primary",
-                     use_container_width=True,disabled=not accepted or expected_count!=len(chosen_ids) or expected_count!=candidate_count):
+                     use_container_width=True,disabled=not accepted or not selection_ok):
+        return
+    if not accepted or not selection_ok:
         return
     # A single atomic Google Sheets batch contains the data for all tables.
     # Re-read live without cached data immediately before commit.
@@ -1859,7 +1865,7 @@ def allocate_bulk():
             return
         live_errors, live_candidates, live_totals = verify_plan(
             project,plan,live_inventory,live_allocations,live_points)
-        if len({p for p,s,q in live_candidates})!=expected_count or list(live_candidates)!=list(candidates):
+        if {p for p,s,q in live_candidates}!=set(chosen_ids) or list(live_candidates)!=list(candidates):
             st.error("Danh sách hoặc định mức vừa thay đổi; không ghi.")
             return
         if live_errors:
