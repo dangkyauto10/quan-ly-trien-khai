@@ -1,5 +1,7 @@
 """V2 trial from empty data. In-memory only; never connects to production."""
 import csv
+import base64
+from pathlib import Path
 import io
 import hashlib
 import uuid
@@ -7,8 +9,228 @@ import streamlit as st
 from openpyxl import Workbook, load_workbook
 import v2_workflow as w
 
-st.set_page_config(page_title="Quản lý triển khai V2 – Kiểm thử", layout="wide")
-st.title("QUẢN LÝ TRIỂN KHAI V2")
+APP_ICON = Path(__file__).resolve().parent / "assets" / "tdv_icon_144.png"
+st.set_page_config(page_title="QUẢN LÝ DỰ ÁN · V2 TEST · 30/11/2026", page_icon=str(APP_ICON), layout="wide", initial_sidebar_state="collapsed")
+APP_ICON_DATA = base64.b64encode(APP_ICON.read_bytes()).decode("ascii")
+st.markdown("""
+<style>
+.block-container {
+  /* Wide PC workspace for admin tables and project dashboards. */
+  max-width: 100% !important;
+  width: 100% !important;
+  padding: 2.1rem clamp(1rem, 2vw, 2.5rem) 3rem !important;
+}
+/* Preserve the already-approved compact tablet/phone experience. */
+@media (max-width: 900px) {
+  .block-container {
+    max-width: 720px !important;
+    margin-left: auto !important;
+    margin-right: auto !important;
+  }
+}
+.tdv-hero {
+  box-sizing: border-box;
+  width: 100%;
+  text-align: center;
+  /* Reserve vertical room for Vietnamese accents on all devices.
+     Streamlit may otherwise clip the top of a short HTML line. */
+  padding: 1.4rem 0.3rem 1rem;
+  margin: 0 auto 0.55rem;
+  height: auto !important;
+  min-height: 9rem;
+  overflow: visible !important;
+}
+.tdv-hero-title {
+  font-family: "Times New Roman", Times, serif !important;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  color: #173A73;
+  font-weight: 800;
+  font-size: clamp(1.55rem, 4.5vw, 2rem);
+  line-height: 1.75 !important;
+  letter-spacing: 0;
+  white-space: normal;
+  flex-wrap: wrap;
+  min-height: 4rem;
+  padding: 0.25rem 0;
+  overflow: visible !important;
+}
+.tdv-hero-name {
+  font-family: "Times New Roman", Times, serif !important;
+  display: inline-block;
+  line-height: 1.8 !important;
+  letter-spacing: 0;
+  padding: 0.12rem 0;
+  overflow: visible !important;
+}
+.tdv-hero-icon {
+  display: block;
+  width: 3.15rem;
+  height: 3.15rem;
+  object-fit: contain;
+  flex-shrink: 0;
+  background: transparent;
+  border-radius: 0;
+}
+.tdv-hero-subtitle {
+  font-family: "Times New Roman", Times, serif !important;
+  margin-top: 0.18rem;
+  color: #64748b;
+  font-size: 0.84rem;
+  line-height: 1.6;
+}
+.tdv-preview-tag {
+  display: inline-block;
+  margin-top: 0.5rem;
+  padding: 0.22rem 0.7rem;
+  border: 1px solid #dbe5f2;
+  background: #f5f8fc;
+  border-radius: 999px;
+  color: #526581;
+  font-size: 0.66rem;
+  line-height: 1.5;
+  letter-spacing: 0.02em;
+}
+@media (max-width: 600px) {
+  /* Reserve space for Streamlit Cloud's fixed top bar; keep the brand below it. */
+  .block-container {
+    padding: 4.5rem 0.65rem 1.25rem !important;
+    font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif !important;
+  }
+  .stApp button, .stApp input, .stApp textarea, .stApp label,
+  .stApp select, .stApp [data-testid="stMarkdownContainer"] {
+    font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif !important;
+  }
+  .tdv-hero {
+    position: sticky;
+    top: 4rem;
+    z-index: 100;
+    background: rgba(255, 255, 255, 0.98);
+    padding: 0.22rem 0.25rem 0.28rem;
+    margin-bottom: 0.25rem;
+    min-height: 0;
+    border-bottom: 1px solid #edf2f7;
+  }
+  .tdv-hero-title {
+    font-size: clamp(1.08rem, 4.8vw, 1.32rem);
+    font-weight: 700;
+    gap: 0.28rem;
+    line-height: 1.45 !important;
+    min-height: 0;
+    padding: 0.08rem 0;
+  }
+  .tdv-hero-name {
+    line-height: 1.45 !important;
+    padding: 0.04rem 0;
+  }
+  .tdv-hero-icon {width: 1.8rem; height: 1.8rem;}
+  .tdv-hero-subtitle {display: none;}
+  .tdv-preview-tag {
+    margin-top: 0.08rem;
+    padding: 0.06rem 0.36rem;
+    font-size: 0.66rem !important;
+  }
+  .stApp [data-testid="stVerticalBlock"] {gap: 0.65rem;}
+  .stApp [data-testid="stHorizontalBlock"] {gap: 0.5rem;}
+  div[data-testid="stMetric"] {
+    padding: 8px 10px;
+    border-radius: 10px;
+  }
+  div[data-testid="stForm"] {
+    padding: 10px;
+    border-radius: 12px;
+  }
+  .stApp div.stButton > button,
+  .stApp div.stLinkButton > a {
+    min-height: 44px !important;
+    font-size: 1rem !important;
+  }
+}
+h2, h3 {color: #173A73;}
+div[data-testid="stMetric"] {
+  border: 1px solid #DFEAF5;
+  background: #F2F7FC;
+  border-radius: 14px;
+  padding: 12px 14px;
+}
+div[data-testid="stForm"] {
+  border: 1px solid #D9E5F2;
+  border-radius: 16px;
+  background: #F8FBFE;
+  padding: 16px;
+}
+div.stButton > button, div.stLinkButton > a {
+  border-radius: 11px;
+  min-height: 43px;
+  font-weight: 700;
+}
+div.stButton > button[kind="primary"] {
+  background: #155EEF;
+  color: white;
+}
+div[data-baseweb="select"] > div {border-radius: 10px;}
+input {border-radius: 10px !important;}
+/* TDV PREVIEW - TANG CO CHU DE DOC */
+.tdv-hero-subtitle {
+  font-size: 1.04rem !important;
+}
+.tdv-preview-tag {
+  font-size: 0.95rem !important;
+}
+.stApp [data-testid="stWidgetLabel"] p,
+.stApp [data-testid="stMarkdownContainer"] p,
+.stApp [data-testid="stMarkdownContainer"] li,
+.stApp label {
+  font-size: 1.1rem !important;
+  line-height: 1.6 !important;
+}
+.stApp [data-testid="stCaptionContainer"] p {
+  font-size: 1rem !important;
+}
+.stApp input,
+.stApp textarea,
+.stApp div[data-baseweb="select"] > div,
+.stApp div.stButton > button {
+  font-size: 1.1rem !important;
+}
+.stApp div.stButton > button {
+  min-height: 48px !important;
+}
+/* Compact iPhone typography after the app-wide accessibility defaults above. */
+@media (max-width: 600px) {
+  .tdv-preview-tag {font-size: 0.66rem !important;}
+  .stApp [data-testid="stWidgetLabel"] p,
+  .stApp [data-testid="stMarkdownContainer"] p,
+  .stApp [data-testid="stMarkdownContainer"] li,
+  .stApp label {
+    font-size: 0.98rem !important;
+    line-height: 1.45 !important;
+  }
+  .stApp [data-testid="stCaptionContainer"] p {font-size: 0.88rem !important;}
+  .stApp input,
+  .stApp textarea,
+  .stApp div[data-baseweb="select"] > div,
+  .stApp div.stButton > button {
+    font-size: 0.98rem !important;
+  }
+  .stApp div.stButton > button {min-height: 44px !important;}
+}
+</style>
+""", unsafe_allow_html=True)
+
+
+st.markdown(f"""
+<div class="tdv-hero">
+  <div class="tdv-hero-title">
+    <img class="tdv-hero-icon" src="data:image/png;base64,{APP_ICON_DATA}" alt="TDV" />
+    <span class="tdv-hero-name" lang="vi">QUẢN LÝ DỰ ÁN</span>
+  </div>
+  <div class="tdv-hero-subtitle">( Hệ thống Điều hành - Triển khai )</div>
+  <div class="tdv-preview-tag">V2 · TEST · 30/11/2026</div>
+</div>
+""", unsafe_allow_html=True)
 st.warning("BẢN KIỂM THỬ CÁCH LY • Không kết nối Google Sheets/Drive chính thức. Dữ liệu chỉ tồn tại trong phiên. Không nhập dữ liệu nhạy cảm hoặc dùng để giao việc thật.")
 if "v2_workflow_state" not in st.session_state:
     st.session_state.v2_workflow_state = w.initial()
@@ -52,8 +274,23 @@ def parse_excel(upload):
         if not rows or list(rows[0][:3])!=["Mã điểm","Tên địa điểm","Số PC"]:raise ValueError("Sai tiêu đề. Dùng mẫu Excel.")
         return [(str(a or "").strip(),str(b or "").strip(),c) for a,b,c in (r[:3] for r in rows[1:] if any(v is not None for v in r)) if a is not None or b is not None or c is not None]
     finally:wb.close()
-menu=st.sidebar.radio("Nghiệp vụ",["1. Dự án và địa điểm","2. Danh mục và nhập kho","3. Định mức hồ sơ thầu","4. Phân bổ và thu hồi","5. Đội và phân công","6. Báo cáo và bàn giao","7. Tiến độ và đối soát"])
-st.sidebar.caption("Dự án: "+(s["project"] or "Chưa tạo")+" • "+str(len(s["sites"]))+" điểm")
+c1,c2=st.columns([3,2])
+c1.caption("ADMIN mô phỏng • Dự án: "+(s["project"] or "Chưa tạo")+" • "+str(len(s["sites"]))+" điểm")
+with c2:
+    with st.expander("📖 Hướng dẫn sử dụng V2"):
+        st.markdown("""
+1. **Dự án và địa điểm:** tạo mã dự án, nhập Excel có số PC theo từng điểm.
+2. **Danh mục và nhập kho:** tạo SKU một lần, nhập bổ sung bằng SKU đã có.
+3. **Định mức hồ sơ thầu:** duyệt định mức theo điểm/nhóm số PC, không phụ thuộc số hàng đã nhập.
+4. **Phân bổ và thu hồi:** chọn đúng nhóm, đối chiếu số điểm và toàn bộ ma trận, xác nhận. Chỉ thu hồi đợt chưa giao/lắp.
+5. **Đội và phân công:** mô phỏng ADMIN phê duyệt, phân công đội VC/GĐ1/GĐ2.
+6. **Báo cáo và bàn giao:** mô phỏng đội báo số lượng thực tế, ảnh, GPS, biên bản; GĐ2 chỉ sau bàn giao GĐ1.
+7. **Tiến độ và đối soát:** kiểm tra từng giai đoạn, nhật ký và reset dữ liệu thử.
+        
+**Lưu ý:** TEST chỉ lưu trong phiên, không dùng để giao việc thật, không nhập thông tin nhạy cảm.
+""")
+menu=st.selectbox("CHỌN CHỨC NĂNG",["1. Dự án và địa điểm","2. Danh mục và nhập kho","3. Định mức hồ sơ thầu","4. Phân bổ và thu hồi","5. Đội và phân công","6. Báo cáo và bàn giao","7. Tiến độ và đối soát"],key="v2_menu")
+
 if menu.startswith("1"):
     if not s["project"]:
         with st.form("project"):
