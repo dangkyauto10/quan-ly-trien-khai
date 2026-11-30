@@ -558,6 +558,53 @@ input {border-radius: 10px !important;}
   }
   .stApp div.stButton > button {min-height: 44px !important;}
 }
+
+/* Compact desktop workspace; phone/tablet capture and controls stay unchanged. */
+@media (min-width: 901px) {
+  .block-container {padding: 3.35rem 1.1rem 1rem !important;}
+  .stApp [data-testid="stMainBlockContainer"] [data-testid="stVerticalBlock"] {gap: .48rem;}
+  .stApp [data-testid="stMainBlockContainer"] [data-testid="stHorizontalBlock"] {gap: .65rem;}
+  .tdv-hero {
+    display:flex; align-items:center; gap:.65rem; flex-wrap:wrap;
+    text-align:left; justify-content:flex-start;
+    padding:.25rem .1rem .4rem; margin:0;
+    min-height:0; border-bottom:1px solid #dbe5f2;
+  }
+  .tdv-hero-title {font-size:1.45rem; min-height:0; padding:0; gap:.4rem; line-height:1.35 !important;}
+  .tdv-hero-name {padding:.06rem 0; line-height:1.35 !important;}
+  .tdv-hero-icon {width:2rem;height:2rem;}
+  .tdv-hero-subtitle {font-size:.80rem !important; margin:0; line-height:1.3;}
+  .tdv-preview-tag {font-size:.72rem !important; margin:0; padding:.12rem .45rem;}
+  .stApp [data-testid="stWidgetLabel"] p,
+  .stApp [data-testid="stMarkdownContainer"] p,
+  .stApp [data-testid="stMarkdownContainer"] li,
+  .stApp label {font-size:.92rem !important; line-height:1.4 !important;}
+  .stApp [data-testid="stCaptionContainer"] p {font-size:.78rem !important; line-height:1.35 !important;}
+  .stApp input, .stApp textarea,
+  .stApp div[data-baseweb="select"] > div,
+  .stApp div.stButton > button {font-size:.92rem !important;}
+  .stApp div.stButton > button, .stApp div.stLinkButton > a {
+    min-height:36px !important; border-radius:7px; padding:.26rem .65rem;
+  }
+  .stApp [data-testid="stMainBlockContainer"] h2 {font-size:1.4rem; margin:.15rem 0;}
+  .stApp [data-testid="stMainBlockContainer"] h3 {font-size:1.18rem; margin:.12rem 0;}
+  .stApp [data-testid="stMainBlockContainer"] h4 {font-size:1rem; margin:.1rem 0;}
+  .stApp [data-testid="stMainBlockContainer"] div[data-testid="stForm"] {padding:.65rem .8rem; border-radius:10px;}
+  .stApp [data-testid="stMainBlockContainer"] div[data-testid="stMetric"] {padding:.5rem .75rem; border-radius:9px;}
+  [data-testid="stSidebar"] {background:#f3f7fc; border-right:1px solid #d9e5f2;}
+  [data-testid="stSidebar"] [data-testid="stSidebarUserContent"] {padding: .65rem .8rem;}
+  [data-testid="stSidebar"] [data-testid="stVerticalBlock"] {gap:.45rem;}
+  [data-testid="stSidebar"] [data-testid="stRadio"] label {
+    padding:.3rem .25rem; margin:.05rem 0; border-radius:7px;
+  }
+  [data-testid="stSidebar"] [data-testid="stRadio"] label:has(input:checked) {
+    background:#dceaff; color:#173a73; font-weight:700;
+  }
+}
+.tdv-nav-title {
+  color:#173a73; border-left:4px solid #155eef; padding:.25rem .5rem;
+  font-weight:800; font-size:.98rem; letter-spacing:.01em;
+}
 </style>
 """, unsafe_allow_html=True)
 
@@ -1119,19 +1166,22 @@ def menu():
         opts = ["🗺️ Tìm đường"]
     if a:
         name=friendly_account_name(a,read_sheet("QUAN_LY_DOI")) if a["role"]=="DOI_TRUONG" else a["username"]
-        st.caption(f"Đã đăng nhập: {name} • {a['role']}")
-        if st.button("Đăng xuất"):
-            st.session_state.pop("auth", None)
-            st.session_state["_remember_action"] = "remove"
-            st.rerun()
+        account_area=st.sidebar if a["role"]=="ADMIN" else st.container()
+        with account_area:
+            st.caption(f"Đã đăng nhập: {name} • {a['role']}")
+            if st.button("Đăng xuất"):
+                st.session_state.pop("auth", None)
+                st.session_state["_remember_action"] = "remove"
+                st.rerun()
     if a and a["role"] == "ADMIN":
         pending_count=sum(x.get("Trạng thái duyệt")=="Chờ duyệt"
                           for x in read_sheet("DANG_KY_THANH_VIEN"))
         if pending_count:
-            st.info(f"📩 Có {pending_count} hồ sơ đội trưởng CHỜ DUYỆT.")
-            if st.button("📩 MỞ DANH SÁCH CHỜ DUYỆT", use_container_width=True):
-                st.session_state["preview_menu"] = "👥 Đăng ký & quản lý đội"
-                st.rerun()
+            with st.sidebar:
+                st.info(f"📩 Có {pending_count} hồ sơ đội trưởng CHỜ DUYỆT.")
+                if st.button("📩 MỞ DANH SÁCH CHỜ DUYỆT", use_container_width=True):
+                    st.session_state["preview_menu"] = "👥 Đăng ký & quản lý đội"
+                    st.rerun()
     # Navigation requests are applied before widget construction on the
     # next run; writing to a rendered selectbox's key is not permitted.
     destination=st.session_state.pop("_next_menu",None)
@@ -1140,6 +1190,10 @@ def menu():
     project_to_assign=st.session_state.pop("_next_assignment_project",None)
     if project_to_assign and destination=="👥 Đăng ký & quản lý đội":
         st.session_state["site_assign_project"]=project_to_assign
+    if a and a["role"]=="ADMIN":
+        with st.sidebar:
+            st.markdown('<div class="tdv-nav-title">ĐIỀU HÀNH DỰ ÁN</div>',unsafe_allow_html=True)
+            return st.radio("CHỌN CHỨC NĂNG", opts, key="preview_menu")
     return st.selectbox("CHỌN CHỨC NĂNG", opts, key="preview_menu")
 
 @st.cache_resource
@@ -4004,7 +4058,7 @@ def dashboard():
         st.info("Chưa có dự án để báo cáo.")
         return
     preferred=ids.index("DA880") if "DA880" in ids else 0
-    project_col,refresh_col=st.columns([3,1])
+    project_col,refresh_col=st.columns([3,1],vertical_alignment="bottom")
     with project_col:
         project=st.selectbox("Dự án",ids,index=preferred,
                              key="leadership_project")
@@ -4071,8 +4125,8 @@ def dashboard():
         'gap:8px}.kpi,.chart{border:1px solid #dbe4ee;border-radius:12px;'
         'background:#f3f7fb}.kpi{min-height:70px;padding:9px 10px;'
         'display:flex;flex-direction:column;justify-content:space-between}'
-        '.label{font-size:10px;line-height:1.2;color:#475569;min-height:24px}'
-        '.value{font-size:32px;line-height:1;font-weight:800;color:#111827;letter-spacing:-.02em}'
+        '.label{font-size:12px;line-height:1.3;color:#475569;min-height:24px}'
+        '.value{font-size:32px;line-height:1.15;font-weight:800;color:#173a73;letter-spacing:-.02em}'
         '.chart{padding:10px}.chart-title{font-size:12px;font-weight:700;'
         'margin:0 0 7px}.row{display:grid;grid-template-columns:108px minmax(35px,1fr) 43px;'
         'gap:6px;align-items:center;margin:10px 0}.row-label{font-size:10px;'
@@ -4104,7 +4158,11 @@ def main():
         if st.query_params.get("guide") == "1":
             render_guide()
             return
-        _, guide_col = st.columns([2.5, 1.5])
+        # Presentation only: permission checks remain inside menu()/require_role().
+        if (st.session_state.get("auth") or {}).get("role")=="ADMIN":
+            guide_col=st.sidebar
+        else:
+            _, guide_col = st.columns([2.5, 1.5])
         with guide_col:
             if st.button("📖 Hướng dẫn sử dụng",
                          key="open_help_from_home",
