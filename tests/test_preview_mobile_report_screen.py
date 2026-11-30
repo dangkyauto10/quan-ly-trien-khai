@@ -25,9 +25,10 @@ class PreviewMobileReportTests(unittest.TestCase):
         self.assertEqual(REPORT.count("increments[r[id_key]]=remaining"), 1)
 
     def test_missing_drive_folder_is_checked_before_send(self):
-        first = REPORT.index('if not str(st.secrets.get("photos_folder_id", "")).strip():')
+        first = REPORT.index('if not PREVIEW_PHOTO_FOLDER_ID:')
         send = REPORT.index('if st.button("✅ GỬI BÁO CÁO"')
-        self.assertLess(first, send)
+        self.assertLess(first, REPORT.index('verify_configured_photo_folder()'))
+        self.assertLess(REPORT.index('verify_configured_photo_folder()'), send)
         self.assertIn("Chưa cấu hình thư mục lưu ảnh DỰ ÁN", REPORT)
 
     def test_ambiguous_commit_is_not_retried(self):
