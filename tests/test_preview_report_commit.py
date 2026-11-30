@@ -85,7 +85,7 @@ class ReportAtomicTests(unittest.TestCase):
         self.assertIn("increments[r[id_key]]=remaining",snippet)
         self.assertNotIn("st.number_input(",snippet)
         self.assertIn('require_gps = mode!="Đã giao hàng"',snippet)
-        self.assertIn('eligible=(bool(photos) and len(photos)<=10',snippet)
+        self.assertIn('eligible=(bool(photos) and len(photos)<=5',snippet)
         self.assertLess(snippet.index('if not eligible:'),
                         snippet.index('if st.button("✅ GỬI BÁO CÁO"'))
 
@@ -100,7 +100,9 @@ class ReportAtomicTests(unittest.TestCase):
         self.assertIn('photos.extend(list(uploaded or []))',report)
         component=(Path(__file__).resolve().parents[1]/"preview_photo_capture"/"frontend"/"index.html").read_text(encoding="utf-8")
         self.assertIn('capture="environment"',component)
-        self.assertIn('Math.min(10,Number(args.maxPhotos??10))',component)
+        self.assertIn('Math.min(5,Number(args.maxPhotos??5))',component)
+        self.assertIn('max_photos=5',report)
+        self.assertIn('if len(photos)>5:',report)
         self.assertIn('submitted_at=now()',report)
         self.assertIn('sheets,rid,submitted_at,',report)
         self.assertIn('urls=images_to_drive(',report)
