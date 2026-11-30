@@ -12,6 +12,7 @@ import time
 import threading
 from preview_site_search import search_assigned_site
 from v2_checked_append import checked_append, AppendUnconfirmed
+from v2_revoke_allocation import revoke_plan
 import unicodedata
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
@@ -1883,15 +1884,52 @@ def allocate():
     mode=st.radio("Cách phân bổ",[
         "Hàng loạt – định mức chung + ngoại lệ",
         "Theo từng địa điểm (cách cũ)",
-        "Điều chỉnh phân bổ đã ghi (ADMIN)"
+        "Điều chỉnh phân bổ đã ghi (ADMIN)",
+        "Thu hồi đợt phân bổ chưa thực hiện (ADMIN)"
     ],key="allocation_mode")
     if mode.startswith("Hàng loạt"):
         allocate_bulk()
     elif mode.startswith("Điều chỉnh"):
         adjust_allocated_quantities()
+    elif mode.startswith("Thu hồi"):
+        revoke_allocated_batch()
     else:
         allocate_single()
 
+
+def revoke_allocated_batch():
+    require_role("ADMIN")
+    st.subheader("THU HỒI RIÊNG ĐỢT PHÂN BỔ")
+    st.caption("Không xóa dự án, địa điểm, phiếu nhập hoặc đội. Chỉ thu hồi khi chưa giao/lắp và chưa có chứng từ.")
+    projects=[r["Mã dự án"] for r in read_sheet_live("DANH_SACH_DU_AN") if r.get("Mã dự án")]
+    if not projects:return
+    project=st.selectbox("Dự án",projects,key="revoke_project")
+    tables=("DM_CHUAN","KHO_PHAN_BO","VAN_CHUYEN","LAP_DAT","TIEN_DO","BAO_CAO_TRIEN_KHAI","BAN_GIAO_TAP_KET")
+    rows=read_sheet_live("KHO_PHAN_BO")
+    batches=sorted({allocation_batch_code(r) for r in rows if r.get("Mã dự án")==project and allocation_batch_code(r)})
+    if not batches:st.info("Chưa có đợt phân bổ.");return
+    batch=st.selectbox("Mã đợt cần thu hồi",batches,index=None,key="revoke_batch")
+    if not batch:return
+    selected=[r for r in rows if r.get("Mã dự án")==project and allocation_batch_code(r)==batch]
+    st.write(f"{len(selected)} dòng • {len({r.get('Mã điểm') for r in selected})} địa điểm")
+    display_centered_table([{k:r.get(k,"") for k in ("Mã điểm","SKU","SL phân bổ","ĐVT","Mã phân bổ")} for r in selected],hide_index=True,use_container_width=True)
+    signature=hashlib.sha256(repr((project,batch,selected)).encode()).hexdigest()[:16]
+    confirmation=st.text_input("Nhập đúng mã đợt để xác nhận",key="revoke_code_"+signature)
+    if not st.button("THU HỒI ĐỢT",disabled=confirmation!=batch,key="revoke_commit_"+signature):return
+    try:
+        snap={t:read_sheet_live(t) for t in tables}
+        current=[r for r in snap["KHO_PHAN_BO"] if r.get("Mã dự án")==project and allocation_batch_code(r)==batch]
+        if current!=selected:raise ValueError("Đợt đã thay đổi, lập lại đối soát.")
+        spreadsheet=client()[0]
+        ids={t:spreadsheet.worksheet(t).id for t in (*tables[:5],"NHAT_KY_HE_THONG")}
+        requests,n,points=revoke_plan(project,batch,snap,ids,auth()["username"],now())
+        spreadsheet.batch_update({"requests":requests})
+        read_sheet.clear()
+        if any(r.get("Mã dự án")==project and allocation_batch_code(r)==batch for r in read_sheet_live("KHO_PHAN_BO")):
+            raise RuntimeError("Chưa xác nhận thu hồi.")
+        st.success(f"Đã thu hồi {n} dòng tại {points} điểm. Phiếu nhập được giữ nguyên.")
+    except ValueError as exc:st.error(str(exc))
+    except Exception:st.error("Chưa xác nhận kết quả thu hồi. Không thao tác lại trước khi đối soát.")
 
 def adjust_allocated_quantities():
     """ADMIN adjusts untouched project allocations, on phone or desktop."""
