@@ -1630,15 +1630,19 @@ def allocate_bulk():
                    f"Kho còn khả dụng để phân bổ: {item['remaining']:g}")
         defaults[sku]=st.number_input(
             f"Số lượng {sku} / mỗi điểm ({item['unit']})",
-            min_value=0.0,value=0.0,step=1.0,format="%.3f",
+            min_value=0.0,value=0.0,step=1.0,format="%g",
             key=f"bulk_default_{project}_{sku}")
 
     st.markdown("#### 2. Chọn nhóm xã/đơn vị có cùng định mức")
     method=st.radio("Cách chọn danh sách điểm theo hồ sơ thầu",
         ["🔎 Gõ tìm tên / mã điểm", "📋 Dán danh sách từ hợp đồng",
          "📄 Nạp danh sách Excel", "☑️ Chọn tất cả điểm chưa phân bổ"],
+        index=None,
         key=f"bulk_method_{project}")
     issues=[]
+    if method is None:
+        st.info("Chọn phương thức chọn điểm; APP không tự chọn toàn bộ.")
+        return
     if method.startswith("🔎"):
         chosen_ids=st.multiselect(
             "Địa điểm nhận bộ hàng hóa trên",
@@ -1673,7 +1677,9 @@ def allocate_bulk():
     else:
         has_any={r.get("Mã điểm") for r in allocations
                  if r.get("Mã dự án")==project and r.get("SKU")}
-        chosen_ids=[pid for pid in point_ids if pid not in has_any]
+        eligible=[pid for pid in point_ids if pid not in has_any]
+        confirmed_all=st.checkbox(f"Chủ động chọn TOÀN BỘ {len(eligible)} điểm chưa phân bổ",key=f"bulk_all_explicit_{project}_{len(eligible)}")
+        chosen_ids=eligible if confirmed_all else []
         st.caption("Chỉ chọn điểm chưa có SKU nào được phân bổ. "
                    "Điểm đã phân bổ một phần phải kiểm tra riêng.")
 
@@ -1751,7 +1757,7 @@ def allocate_bulk():
                 "Mã điểm":st.column_config.TextColumn("Mã điểm"),
                 "Tên địa điểm":st.column_config.TextColumn("Địa điểm"),
                 **{sku:st.column_config.NumberColumn(
-                    sku, min_value=0.0, step=1.0, format="%.3f")
+                    sku, min_value=0.0, step=1.0, format="%g")
                    for sku in skus}
             })
         exception_rows = edited.to_dict("records") if hasattr(edited,"to_dict") else edited
@@ -1776,7 +1782,7 @@ def allocate_bulk():
     st.caption(f"Dự kiến ghi {len(candidates)} dòng vào KHO_PHAN_BO; "
                f"phát sinh tương ứng nhiệm vụ VC và KTV. "
                f"Địa điểm được chọn: {len(chosen_ids)}; ngoại lệ: {len(exceptions)}.")
-    with st.expander("Xem toàn bộ ma trận địa điểm × SKU",expanded=False):
+    with st.expander("Xem toàn bộ ma trận địa điểm × SKU",expanded=True):
         display_centered_table([{"Mã điểm":r["Mã điểm"],"Địa điểm":r["Tên địa điểm"],
                        **{sku:float(r["quantities"][sku]) for sku in skus}}
                       for r in plan],hide_index=True,use_container_width=True)
@@ -1801,13 +1807,17 @@ def allocate_bulk():
         project,tuple(sorted(chosen_ids)),
         tuple((r["Mã điểm"],tuple(sorted(r["quantities"].items()))) for r in plan)
     )).encode("utf-8")).hexdigest()[:16]
+    expected_count=st.number_input("Nhập số địa điểm thực sự cần phân bổ theo hồ sơ thầu (không tự điền)",min_value=0,step=1,value=0,key=f"bulk_expected_{project}")
+    candidate_count=len({p for p,s,q in candidates})
+    if expected_count!=len(chosen_ids) or expected_count!=candidate_count:
+        st.warning(f"Số điểm cần xác nhận: {expected_count}; đã chọn: {len(chosen_ids)}; có hàng: {candidate_count}. Chưa cho phép ghi.")
     accepted=st.checkbox(
         f"Tôi đã kiểm tra {len(chosen_ids)} điểm, định mức SKU, tồn khả dụng "
         "và xác nhận đúng hồ sơ thầu.",
         key=f"bulk_approved_{basket_signature}")
     if not st.button("✅ XÁC NHẬN PHÂN BỔ HÀNG LOẠT",
                      key=f"bulk_confirm_{project}",type="primary",
-                     use_container_width=True,disabled=not accepted):
+                     use_container_width=True,disabled=not accepted or expected_count!=len(chosen_ids) or expected_count!=candidate_count):
         return
     # A single atomic Google Sheets batch contains the data for all tables.
     # Re-read live without cached data immediately before commit.
@@ -1830,6 +1840,9 @@ def allocate_bulk():
             return
         live_errors, live_candidates, live_totals = verify_plan(
             project,plan,live_inventory,live_allocations,live_points)
+        if len({p for p,s,q in live_candidates})!=expected_count or list(live_candidates)!=list(candidates):
+            st.error("Danh sách hoặc định mức vừa thay đổi; không ghi.")
+            return
         if live_errors:
             for issue in live_errors[:8]:
                 st.error(issue)
@@ -1954,7 +1967,7 @@ def adjust_allocated_quantities():
     ).hexdigest()[:12]
     new_qty = st.number_input(
         "5. ADMIN NHẬP SỐ LƯỢNG ĐÚNG CHO MỖI ĐỊA ĐIỂM ĐÃ CHỌN",
-        min_value=0.001, value=None, step=1.0, format="%.3f",
+        min_value=0.001, value=None, step=1.0, format="%g",
         placeholder="ADMIN nhập số lượng đúng",
         key=f"adjust_qty_{selection_fingerprint}")
     if new_qty is None:
