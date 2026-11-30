@@ -16,6 +16,6 @@ jobs:
       - name: Install offline test dependencies
         run: python -m pip install 'openpyxl>=3.1,<4' 'python-docx>=1.1,<2' 'streamlit>=1.40,<2'
       - name: Compile isolated prototype
-        run: python -m py_compile preview_app.py v2_phase_rules.py v2_phase_assignment.py v2_sandbox_app.py
+        run: python -m py_compile preview_app.py v2_phase_rules.py v2_phase_assignment.py v2_sandbox_app.py v2_workflow.py v2_test_app.py
       - name: Run all regression and V2 tests
         run: python -m unittest discover -s tests -v
