@@ -49,13 +49,18 @@ def add_sites(s, rows):
         raise ValueError("Chưa có danh sách điểm.")
     record(t,"Nạp địa điểm",str(len(rows)));return t
 
-def catalog(s, sku, name, unit, stage, integer):
+def catalog(s, sku, name, unit, stage, integer, kind="OTHER"):
     sku,name,unit=map(lambda x:str(x).strip(),(sku,name,unit))
     if not s["project"] or not all((sku,name,unit)) or stage not in ("GD1","GD2"):
         raise ValueError("Thông tin danh mục chưa hợp lệ.")
+    kinds={"GD1":{"SWITCH","CABLE","RJ45","OTHER"},"GD2":{"PC","OTHER"}}
+    if kind not in kinds[stage]:
+        raise ValueError("Nhóm vật tư không đúng giai đoạn.")
+    if any(k[1]==stage for k in s["handovers"]):
+        raise ValueError("Đã có bàn giao giai đoạn này; thay đổi danh mục cần đối soát.")
     if sku in s["items"] or any(norm(k)==norm(sku) for k in s["items"]):
         raise ValueError("SKU đã tồn tại; chọn SKU cũ để nhập bổ sung.")
-    t=deepcopy(s);t["items"][sku]=dict(name=name,unit=unit,stage=stage,integer=bool(integer))
+    t=deepcopy(s);t["items"][sku]=dict(name=name,unit=unit,stage=stage,integer=bool(integer),kind=kind)
     record(t,"Tạo SKU",sku);return t
 
 def set_quota(s, sku, mapping):
@@ -65,6 +70,8 @@ def set_quota(s, sku, mapping):
     for pid,value in mapping.items():
         if pid not in t["sites"]:
             raise ValueError("Điểm không thuộc dự án.")
+        if done(t,pid,t["items"][sku]["stage"]):
+            raise ValueError("Giai đoạn đã bàn giao; không đổi định mức.")
         if (pid,sku) in t["allocations"]:
             raise ValueError("Đã phân bổ SKU tại điểm; thu hồi trước khi đổi định mức.")
         t["sites"][pid]["quota"][sku]=positive(value,t["items"][sku]["integer"],zero=True)
@@ -110,7 +117,7 @@ def allocate(s, points, skus, expected_count, approved_rows, batch):
         raise ValueError("Danh sách/định mức đã thay đổi so với xác nhận.")
     t=deepcopy(s)
     for pid,sku,q in rows:
-        t["allocations"][(pid,sku)]=dict(batch=batch,qty=q,delivered=Decimal(0),installed=Decimal(0))
+        t["allocations"][(pid,sku)]=dict(batch=batch,qty=q,delivered=Decimal(0),installed=Decimal(0),direct=Decimal(0),hub=Decimal(0))
     record(t,"Phân bổ",f"{batch}: {expected_count} điểm, {len(rows)} dòng")
     return t
 
@@ -141,12 +148,21 @@ def assign_team(s,pid,role,team):
 def done(s,pid,stage):
     return bool(s["handovers"].get((pid,stage)))
 
-def report(s,pid,role,team,sku,amount,rid):
+def report(s,pid,role,team,sku,amount,rid,photo_count=0,gps=None,channel="DIRECT",reference="",receiver=""):
     if not rid or rid in s["reports"]:raise ValueError("Mã báo cáo trùng/rỗng.")
+    if type(photo_count) is not int or not 1<=photo_count<=5:raise ValueError("Cần 1–5 ảnh minh chứng.")
+    if role not in ("VC","GD1","GD2"):raise ValueError("Nghiệp vụ không hợp lệ.")
+    if role!="VC":
+        if not isinstance(gps,(tuple,list)) or len(gps)!=2 or not (-90<=gps[0]<=90 and -180<=gps[1]<=180):
+            raise ValueError("Thiếu tọa độ GPS hợp lệ.")
     if s["assignments"].get((pid,role))!=team or not team:
         raise ValueError("Đội chưa được phân công.")
     k=(pid,sku);r=s["allocations"].get(k)
     if not r:raise ValueError("Chưa phân bổ SKU.")
+    if role=="VC":
+        if channel not in ("DIRECT","HUB"):raise ValueError("Hình thức giao hàng không hợp lệ.")
+        if channel=="HUB" and (not str(reference).strip() or not receiver or receiver!=s["assignments"].get((pid,s["items"][sku]["stage"]))):
+            raise ValueError("Tập kết cần số biên bản và đúng đội KTV nhận.")
     if role!="VC":
         if s["items"][sku]["stage"]!=role or done(s,pid,role):raise ValueError("Sai giai đoạn hoặc đã bàn giao.")
         if role=="GD2" and not done(s,pid,"GD1"):raise ValueError("GĐ1 chưa bàn giao.")
@@ -154,10 +170,12 @@ def report(s,pid,role,team,sku,amount,rid):
     field="delivered" if role=="VC" else "installed"
     cap=r["qty"] if role=="VC" else r["delivered"]
     if r[field]+q>cap:raise ValueError("Số thực hiện vượt số được giao/phân bổ.")
-    t=deepcopy(s);t["allocations"][k][field]+=q;t["reports"][rid]=dict(point=pid,role=role,sku=sku,qty=q,team=team)
+    t=deepcopy(s);t["allocations"][k][field]+=q
+    if role=="VC":t["allocations"][k]["hub" if channel=="HUB" else "direct"]+=q
+    t["reports"][rid]=dict(point=pid,role=role,sku=sku,qty=q,team=team,photo_count=photo_count,gps=gps,channel=channel if role=="VC" else "",reference=reference,receiver=receiver)
     record(t,"Báo cáo",rid);return t
 
-def handover(s,pid,stage,team,checked,reference):
+def handover(s,pid,stage,team,checked,reference,tested_count=0,uplink=False):
     if stage not in ("GD1","GD2") or not checked or not str(reference).strip() or s["assignments"].get((pid,stage))!=team or not team or done(s,pid,stage):
         raise ValueError("Thiếu kiểm tra/biên bản, sai quyền hoặc đã bàn giao.")
     if stage=="GD2" and not done(s,pid,"GD1"):raise ValueError("GĐ1 chưa bàn giao.")
@@ -165,6 +183,24 @@ def handover(s,pid,stage,team,checked,reference):
     quotas=s["sites"][pid]["quota"]
     if not planned or any(sku not in quotas for sku in planned):raise ValueError("Định mức giai đoạn chưa đầy đủ.")
     required=[sku for sku in planned if quotas[sku]>0]
+    by_kind=defaultdict(Decimal)
+    for sku in required:by_kind[s["items"][sku]["kind"]]+=quotas[sku]
+    pc=s["sites"][pid]["pc"]
+    if type(tested_count) is not int or tested_count!=pc:
+        raise ValueError("Số điểm mạng/PC kiểm tra phải đúng số PC kế hoạch.")
+    if stage=="GD1" and (not uplink or by_kind["SWITCH"]!=1 or by_kind["CABLE"]<=0 or by_kind["RJ45"]<2*pc):
+        raise ValueError("GĐ1 cần đủ 1 Switch, cáp, tối thiểu 2 jack/PC và kiểm tra kết nối.")
+    if stage=="GD2" and by_kind["PC"]!=pc:
+        raise ValueError("Định mức PC chưa khớp số PC kế hoạch.")
     if not required or any(s["allocations"].get((pid,sku),{}).get("installed")!=quotas[sku] for sku in required):
         raise ValueError("Chưa thực hiện đủ định mức đã duyệt.")
-    t=deepcopy(s);t["handovers"][(pid,stage)]=str(reference).strip();record(t,"Bàn giao",f"{pid}/{stage}");return t
+    t=deepcopy(s);t["handovers"][(pid,stage)]=dict(reference=str(reference).strip(),tested_count=tested_count,uplink=bool(uplink));record(t,"Bàn giao",f"{pid}/{stage}");return t
+
+def adjust(s,pid,sku,expected,new_amount):
+    key=(pid,sku);old=s["allocations"].get(key)
+    if not old or old["qty"]!=positive(expected) or old["delivered"] or old["installed"] or done(s,pid,s["items"][sku]["stage"]):
+        raise ValueError("Không được điều chỉnh: sai số cũ hoặc đã thực hiện.")
+    q=positive(new_amount,s["items"][sku]["integer"])
+    if q-old["qty"]>inventory(s)[sku]["remaining"]:raise ValueError("Vượt tồn kho.")
+    t=deepcopy(s);t["allocations"][key]["qty"]=q;t["sites"][pid]["quota"][sku]=q
+    record(t,"Điều chỉnh định mức và phân bổ",f"{pid}/{sku}: {old['qty']:g} -> {q:g}");return t
