@@ -570,6 +570,7 @@ st.markdown(f"""
 """, unsafe_allow_html=True)
 
 
+V2_EXTERNAL_IO_BLOCKED = True  # V2 branch only: do not disable before acceptance.
 SHEETS_SCOPE = ["https://www.googleapis.com/auth/spreadsheets",
                 "https://www.googleapis.com/auth/drive.file"]
 DRIVE_UPLOAD_SCOPE = ["https://www.googleapis.com/auth/drive.file"]
@@ -624,6 +625,8 @@ def fail(message):
 
 @st.cache_resource
 def client():
+    if V2_EXTERNAL_IO_BLOCKED:
+        raise RuntimeError("V2 cách ly: không kết nối Google Sheets.")
     if "spreadsheet_id" not in st.secrets:
         raise RuntimeError("Thiếu spreadsheet_id trong Streamlit Secrets.")
     # Support the original JSON file pasted as a literal TOML multiline value.
@@ -641,6 +644,8 @@ def client():
 
 def drive_oauth_credentials():
     """Build the narrowly scoped owner OAuth credentials."""
+    if V2_EXTERNAL_IO_BLOCKED:
+        raise RuntimeError("V2 cách ly: không kết nối Google Drive.")
     oauth = st.secrets.get("google_drive_oauth", {})
     required = ("client_id", "client_secret", "refresh_token")
     missing = [key for key in required if not str(oauth.get(key, "")).strip()]
@@ -3752,7 +3757,7 @@ def report():
                      ". ADMIN cần chọn/xác minh đúng thư mục trong mục "
                      "“Kết nối thư mục ảnh DỰ ÁN” trước khi gửi.")
             return
-        eligible=(bool(photos) and len(photos)<=10
+        eligible=(bool(photos) and len(photos)<=5
                   and (not require_gps or (lat is not None and lon is not None)))
         if not eligible:
             st.info("Cần ảnh và" + (" GPS check-in." if require_gps else " đúng số ảnh quy định."))
@@ -4013,6 +4018,9 @@ def dashboard():
     st.components.v1.html(html,height=420,scrolling=False)
 
 def main():
+    if V2_EXTERNAL_IO_BLOCKED:
+        st.warning("Nhánh V2 đang cách ly. Điểm chạy thử: v2_sandbox_app.py. Không dùng APP này để ghi dữ liệu thật.")
+        return
     try:
         # Public help is a separate bookmarkable page inside the PREVIEW app.
         # It has no backend reads/writes and does not bypass role permissions.
