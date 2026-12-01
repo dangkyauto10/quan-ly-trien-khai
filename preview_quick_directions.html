@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="vi"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+*{box-sizing:border-box} body{margin:0;font:15px system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:#173a73}
+.panel{background:#f2f7fe;border:1px solid #d7e5f7;border-radius:12px;padding:10px}
+.top{display:flex;align-items:center;justify-content:space-between;gap:6px;margin-bottom:7px}
+#gps{font-size:12px;line-height:1.35;color:#475569}
+button,a,input{font:inherit}
+#retry{background:white;border:1px solid #b8c8dc;border-radius:7px;padding:6px 9px;font-size:12px;color:#173a73;cursor:pointer;white-space:nowrap}
+#q{width:100%;border:1px solid #aebed2;background:white;border-radius:8px;min-height:43px;padding:9px 11px;font-size:16px;color:#172d48}
+#q:focus{outline:2px solid #155eef;outline-offset:1px}
+#results{max-height:112px;overflow:auto;overscroll-behavior:contain;margin-top:4px;border-radius:7px;background:white}
+#results:empty{display:none}
+.option{display:block;width:100%;text-align:left;background:white;border:0;border-bottom:1px solid #e2e8f0;padding:9px 10px;color:#172d48;cursor:pointer;min-height:40px}
+.option:focus,.option:hover{background:#e1edff}
+small{display:block;color:#526581;font-size:11px;margin-top:2px;overflow-wrap:anywhere}
+#go{display:block;text-align:center;background:#155eef;color:white;text-decoration:none;font-weight:700;border-radius:8px;padding:10px 8px;margin-top:7px;min-height:41px}
+#go[aria-disabled=true]{background:#dce5f1;color:#63748a;pointer-events:none}
+#note{font-size:11px;color:#475569;margin-top:5px;line-height:1.35}
+#empty{font-size:12px;color:#526581;padding:8px}
+</style></head><body>
+<section class="panel">
+ <div class="top"><span id="gps" role="status" aria-live="polite">📍 Đang định vị điện thoại…</span><button id="retry" type="button">Định vị lại</button></div>
+ <input id="q" type="search" placeholder="Gõ tên xã, phường hoặc mã điểm…" autocomplete="off" autocapitalize="off" aria-label="Tìm địa điểm" aria-controls="results">
+ <div id="results" aria-label="Địa điểm gợi ý"></div>
+ <a id="go" target="_blank" rel="noopener noreferrer" aria-disabled="true" tabindex="-1">🧭 CHỈ ĐƯỜNG GOOGLE MAPS</a>
+ <div id="note" aria-live="polite">Gõ tên rồi chọn điểm đến. Không cần nhập vị trí xuất phát.</div>
+</section>
+<script>
+"use strict";
+const points=__POINTS_JSON__;
+const q=document.getElementById("q"), results=document.getElementById("results"), go=document.getElementById("go"), note=document.getElementById("note"), gps=document.getElementById("gps");
+let selected=null, fix=null, locateAttempt=0;
+const fold=s=>String(s??"").toLocaleLowerCase("vi").normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/đ/g,"d").replace(/\s+/g," ").trim();
+function routeURL(p,origin,now=Date.now()){
+ const url=new URL("https://www.google.com/maps/dir/");
+ url.searchParams.set("api","1");
+ url.searchParams.set("destination",p.destination);
+ if(origin&&Number.isFinite(origin.lat)&&Number.isFinite(origin.lon)&&now-origin.at<=90000&&now-origin.at>=0)
+    url.searchParams.set("origin",origin.lat+","+origin.lon);
+ url.searchParams.set("dir_action","navigate");
+ return url.toString();
+}
+function refreshLink(){
+ if(!selected){go.removeAttribute("href");go.setAttribute("aria-disabled","true");go.tabIndex=-1;return;}
+ go.href=routeURL(selected,fix);go.setAttribute("aria-disabled","false");go.tabIndex=0;
+}
+function gpsProvider(){
+ // srcdoc frames may have their own geolocation permission policy. Try the
+ // same-origin app page when accessible; otherwise use this frame's provider.
+ try{if(window.parent!==window&&window.parent.navigator.geolocation)return window.parent.navigator.geolocation;}catch(_){}
+ return navigator.geolocation;
+}
+function locate(){
+ const attempt=++locateAttempt;
+ let provider;
+ try{provider=gpsProvider();}catch(_){}
+ if(!provider){fix=null;gps.textContent="📍 Maps sẽ tự định vị khi mở";refreshLink();return;}
+ gps.textContent="📍 Đang định vị…";
+ try{provider.getCurrentPosition(position=>{
+    if(attempt!==locateAttempt)return;
+    const c=position.coords;
+    if(!Number.isFinite(c.latitude)||!Number.isFinite(c.longitude)||Math.abs(c.latitude)>90||Math.abs(c.longitude)>180){
+      fix=null;gps.textContent="📍 Maps sẽ tự định vị khi mở";
+    }else{fix={lat:c.latitude,lon:c.longitude,at:Date.now()};gps.textContent="📍 Đã định vị vị trí hiện tại";}
+    refreshLink();
+ },()=>{
+    if(attempt!==locateAttempt)return;
+    fix=null;gps.textContent="📍 Chưa có GPS — Maps tự định vị khi mở";refreshLink();
+ },{enableHighAccuracy:true,timeout:10000,maximumAge:0});}catch(_){
+    fix=null;gps.textContent="📍 Chưa có GPS — Maps tự định vị khi mở";refreshLink();
+ }
+}
+function matches(term){
+ const words=fold(term).split(" ").filter(Boolean);
+ if(!words.length)return points.slice(0,8);
+ return points.filter(p=>{
+   const hay=fold([p.name,p.id,p.address,p.project].join(" "));
+   return words.every(w=>hay.includes(w));
+ }).sort((a,b)=>Number(!a.assigned)-Number(!b.assigned)||
+     Number(!fold(a.name).startsWith(fold(term)))-Number(!fold(b.name).startsWith(fold(term)))||0).slice(0,12);
+}
+function choose(p){
+ selected=p;q.value=p.name;results.replaceChildren();
+ note.textContent=p.verified_pin?"Đã chọn: "+p.name+" • Có tọa độ trong danh mục.":
+   "Đã chọn: "+p.name+" • Chưa có tọa độ xác minh; kiểm tra đúng điểm trên Maps.";
+ refreshLink();
+}
+function render(){
+ selected=null;refreshLink();results.replaceChildren();
+ note.textContent="Chọn địa điểm gợi ý rồi nhấn chỉ đường.";
+ const found=matches(q.value);
+ if(!found.length){const d=document.createElement("div");d.id="empty";d.textContent="Không tìm thấy điểm phù hợp.";results.appendChild(d);return;}
+ found.forEach(p=>{
+   const btn=document.createElement("button");btn.type="button";btn.className="option";
+   btn.textContent="📍 "+p.name+(p.assigned?" • Đã giao đội":"");
+   const sub=document.createElement("small");sub.textContent=[p.address,p.project,p.id].filter(Boolean).join(" · ");btn.appendChild(sub);
+   btn.addEventListener("click",()=>choose(p));results.appendChild(btn);
+ });
+}
+q.addEventListener("input",render);
+q.addEventListener("focus",()=>{if(!selected)render();});
+q.addEventListener("keydown",e=>{
+ if(e.key==="Escape"){results.replaceChildren();return;}
+ if(e.key==="ArrowDown"){const first=results.querySelector("button");if(first){e.preventDefault();first.focus();}}
+ if(e.key==="Enter"){const first=results.querySelector("button");if(first){e.preventDefault();first.click();}}
+});
+document.getElementById("retry").addEventListener("click",locate);
+go.addEventListener("click",e=>{if(!selected){e.preventDefault();return;}refreshLink();});
+refreshLink();
+locate();
+</script></body></html>
