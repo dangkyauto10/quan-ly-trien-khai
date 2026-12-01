@@ -103,7 +103,7 @@ def render_guide():
         'xem báo cáo. Chọn nội dung cần làm để đọc từng bước. '
         '<strong>Trang hướng dẫn và thực hành không lưu dữ liệu.</strong></div>',
         unsafe_allow_html=True)
-    st.caption("QUẢN LÝ DỰ ÁN • BẢN THỬ NGHIỆM. "
+    st.caption("QUẢN LÝ DỰ ÁN • Hướng dẫn cập nhật 01/12/2026. "
                "Có thể gửi riêng link hướng dẫn cho người mới qua Zalo.")
     st.markdown("[🔒 Chính sách bảo mật](" + PRIVACY_URL + ")")
 
@@ -128,7 +128,7 @@ def render_guide():
             st.write("Bấm **GỬI ĐĂNG KÝ** một lần; chờ thông báo "
                      "**đã nhận hồ sơ**. ADMIN kiểm tra và duyệt, "
                      "khi duyệt sẽ **tự kích hoạt mật khẩu vừa đăng ký**. "
-                     "ADMIN gán địa bàn sau khi duyệt. "
+                     "ADMIN xác nhận địa bàn khi duyệt. "
                      "Trước khi được duyệt vẫn chưa đăng nhập báo cáo được.")
         st.warning("Không gửi lại nhiều lần nếu chưa chắc hồ sơ đã lưu. "
                    "Hỏi ADMIN khi hồ sơ trùng hoặc chờ lâu.")
@@ -137,8 +137,8 @@ def render_guide():
         st.markdown("#### 2. Đăng nhập và lưu biểu tượng app")
         with st.expander("Đăng nhập bằng HỌ TÊN", expanded=True):
             st.write("Sau khi ADMIN duyệt, bấm "
-                     "**👷 ĐỘI TRƯỞNG – BÁO CÁO** → nhập **họ tên đã đăng ký** "
-                     "và **mật khẩu riêng** → bấm **VÀO BÁO CÁO**. "
+                     "**👷 ĐỘI TRƯỞNG – BÁO CÁO** → chọn **dự án**, tìm "
+                     "và chọn **họ tên đã đăng ký**, nhập **mật khẩu riêng** → bấm **VÀO BÁO CÁO**. "
                      "Mã đội nội bộ không cần nhớ. Nếu trước đây đã "
                      "đăng ký mà chưa có mật khẩu, nhờ ADMIN cấp hoặc "
                      "đổi thành mật khẩu mình mong muốn.")
@@ -169,11 +169,14 @@ def render_guide():
             st.write("Đăng nhập đội trưởng → chọn **📋 Báo cáo nhiệm vụ** "
                      "→ mở **📝 2. BÁO CÁO GIAO HÀNG / LẮP ĐẶT** "
                      "→ chọn **Điểm được giao để báo cáo**. "
-                     "Chỉ báo các điểm được ADMIN phân công.")
+                     "Chỉ báo các điểm được ADMIN phân công. Tại đầu màn hình "
+                     "dùng **TÌM ĐƯỜNG ĐẾN ĐỊA ĐIỂM TIẾP THEO**: cho phép GPS, "
+                     "gõ tên xã (có dấu hoặc không), chọn gợi ý rồi bấm "
+                     "**CHỈ ĐƯỜNG GOOGLE MAPS**. Kiểm tra địa chỉ thật nếu chưa có tọa độ đích.")
         with st.expander("Tại điểm giao", expanded=True):
             st.write("Đối chiếu **SKU và số lượng** trên app với hàng giao thực. "
                      "Nếu giao đúng đủ theo các nhiệm vụ của điểm, "
-                     "chọn **Đã giao hàng**, chụp 1–10 ảnh làm chứng cứ. "
+                     "chọn **Đã giao hàng**, chụp 1–5 ảnh làm chứng cứ. "
                      "Báo cáo VC hiện không bắt buộc GPS.")
         with st.expander("Gửi báo cáo", expanded=True):
             st.write("Bấm **✅ GỬI BÁO CÁO** một lần rồi kiểm tra thông báo "
@@ -200,7 +203,7 @@ def render_guide():
         with st.expander("Bước 3 • Báo đã lắp xong", expanded=True):
             st.write("Mở **📝 2. BÁO CÁO GIAO HÀNG / LẮP ĐẶT** "
                      "→ chọn điểm → **Đã lắp đặt**. Khi hàng thực tế đủ "
-                     "và lắp xong, tải **1–10 ảnh hiện trường**, "
+                     "và lắp xong, tải **1–5 ảnh hiện trường**, "
                      "cho phép **check-in GPS** trên điện thoại "
                      "rồi bấm **✅ GỬI BÁO CÁO**.")
         st.warning("Không báo 'Đã lắp đặt' khi chưa có đủ hàng "
@@ -210,16 +213,24 @@ def render_guide():
     elif topic == TOPICS[4]:
         st.markdown("#### 5. Vận chuyển kết hợp lắp đặt / nhận tại tập kết")
         with st.expander("Đội vừa VC vừa lắp đặt", expanded=True):
-            st.write("Với đội **VC + LĐ**, phải báo **Giao hàng** trước, "
-                     "sau khi hàng được xác nhận đủ mới báo **Lắp đặt**; "
-                     "hai bước ghi riêng. Chưa có chế độ một nút báo "
-                     "hoàn thành cả hai công việc.")
+            st.write("Với đội **VC + LĐ**, nếu đã giao đủ và lắp xong tại "
+                     "điểm chưa báo cáo, chọn **Đã giao hàng và lắp đặt xong** "
+                     "khi tùy chọn xuất hiện. Đối chiếu đủ SKU, chụp 1–5 ảnh "
+                     "minh chứng cả hai công việc, check-in GPS, tích xác nhận "
+                     "và bấm **GỬI BÁO CÁO** một lần. Hệ thống lưu hai báo cáo riêng. "
+                     "Nếu mới giao hàng, chọn **Đã giao hàng**; khi lắp xong "
+                     "chọn **Đã lắp đặt**. Nếu đã báo giao hoặc nhận tại tập kết, "
+                     "tiếp tục luồng báo riêng, không gửi lại giao hàng.")
         with st.expander("VC giao gộp cho KTV tại một điểm", expanded=True):
             st.write("Ví dụ một đội KTV nhận nhiều xã vùng Đồng Văn – Yên "
                      "Minh – Quản Bạ tại **một điểm tập kết**: VC và KTV "
                      "**kiểm đếm, ký biên bản giấy**. ADMIN vào "
                      "**📦 Bàn giao tập kết** để ghi từng xã/từng SKU "
-                     "theo biên bản và ảnh chữ ký.")
+                     "theo biên bản và ảnh chữ ký. Chọn dự án, đội KTV nhận, "
+                     "đội VC giao và các điểm; đối chiếu số lượng, nhập điểm tập kết, "
+                     "địa chỉ, người giao và số biên bản giấy, tải ảnh biên bản ký, "
+                     "tích xác nhận rồi bấm **GHI NHẬN BÀN GIAO TẬP KẾT**. "
+                     "Nếu đã ghi nhận đủ SKU, không ghi lại biên bản.")
         with st.expander("KTV nhận rồi lắp theo địa bàn", expanded=True):
             st.write("KTV xem các xã có trạng thái **Sẵn sàng lắp (tập kết)**. "
                      "Mỗi xã được báo lắp xong **riêng**, kèm ảnh và GPS. "
@@ -233,19 +244,27 @@ def render_guide():
         st.markdown("#### 6. Lãnh đạo và ADMIN")
         with st.expander("Lãnh đạo xem tiến độ", expanded=True):
             st.write("Bấm **📊 LÃNH ĐẠO – XEM BÁO CÁO** → nhập **mật khẩu "
-                     "Lãnh đạo** → **XEM BÁO CÁO**. Có thể chọn "
-                     "ghi nhớ 30 ngày trên thiết bị cá nhân. "
+                     "Lãnh đạo** → **XEM BÁO CÁO**. "
                      "Lãnh đạo chỉ **xem**, không sửa được dự án.")
         with st.expander("Báo cáo phân biệt ba việc", expanded=True):
             st.write("**VC giao tận xã**, **KTV nhận hàng tại điểm tập kết**, "
                      "và **địa điểm đã lắp xong** là ba chỉ tiêu khác nhau. "
-                     "Bấm **CẬP NHẬT SỐ LIỆU** khi cần số liệu mới.")
+                     "Bấm **CẬP NHẬT** khi cần số liệu mới. Với ADMIN, "
+                     "chọn dự án và bấm một trong sáu ô KPI để mở danh sách "
+                     "điểm tương ứng. Năm vòng tròn thể hiện tỷ lệ trên tổng điểm; "
+                     "không cộng các chỉ số vì có thể trùng điểm. Tìm theo tên xã, "
+                     "mã điểm hoặc đội; mở **Xem số lượng từng SKU tại một điểm** "
+                     "để đối chiếu. **Bảng tương tác** hỗ trợ sắp xếp và sao chép.")
         with st.expander("ADMIN xét duyệt và cấp quyền", expanded=True):
-            st.write("ADMIN đăng nhập → mở **👥 Đăng ký & quản lý đội** "
+            st.write("ADMIN đăng nhập bằng **admin** và mật khẩu hiện tại → "
+                     "mở **👥 Đăng ký & quản lý đội** "
                      "→ kiểm tra hồ sơ → **Đã duyệt**. Với hồ sơ mới "
                      "do đội trưởng tự đăng ký, **mật khẩu họ đã chọn được "
                      "kích hoạt tự động**; ADMIN không phải cấp lại. "
-                     "Sau đó ADMIN gán địa bàn. Với hồ sơ cũ hoặc do "
+                     "ADMIN xác nhận địa bàn đúng hợp đồng khi duyệt; "
+                     "các nhiệm vụ SKU được liên kết theo quyền đã duyệt. "
+                     "Có thể giao bổ sung điểm chưa có đội hoặc thu hồi/giao lại "
+                     "điểm chưa thực hiện qua các mục tương ứng. Với hồ sơ cũ hoặc do "
                      "ADMIN đăng ký hộ chưa có mật khẩu, dùng mục "
                      "**🔐 CẤP / ĐẶT LẠI MẬT KHẨU ĐỘI TRƯỞNG**, "
                      "chọn **Đội trưởng đề nghị / ADMIN nhập hộ** "
