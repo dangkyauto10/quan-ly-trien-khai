@@ -72,25 +72,38 @@ def ring_html(metrics):
 
 CSS="""<style>
 .st-key-admin_progress_kpis [data-testid="stButton"] button {
-    width:100%; min-height:80px!important; padding:10px!important;
+    width:100%; min-height:88px!important; padding:10px!important;
     background:#faf3e4; border:1px solid #dfcbb0; border-radius:9px;
     color:#5b3924; text-align:left; justify-content:flex-start;
 }
 .st-key-admin_progress_kpis [data-testid="stButton"] button:hover {background:#f2e2c7;border-color:#ad791c;}
 .st-key-admin_progress_kpis [data-testid="stButton"] button[kind="primary"] {background:#ecd6ac;color:#5b3924;border:2px solid #ad791c;}
-.st-key-admin_progress_kpis [data-testid="stButton"] button p {font-size:12px!important;line-height:1.3!important;text-align:left;}
-.st-key-admin_progress_kpis [data-testid="stButton"] button strong {font-size:27px;line-height:1.15;color:#5b3924;}
+.st-key-admin_progress_kpis [data-testid="stButton"] button p {font-size:16px!important;line-height:1.35!important;text-align:left;}
+.st-key-admin_progress_kpis [data-testid="stButton"] button strong {font-size:34px!important;line-height:1.12;color:#5b3924;}
 .tdv-ring-panel{padding:10px 12px 12px;background:#faf3e4;border:1px solid #dfcbb0;border-radius:9px;color:#5b3924;}
-.tdv-ring-heading{font-size:13px;letter-spacing:.025em;font-weight:800;padding-bottom:8px;border-bottom:1px solid #e5d5ba;}
+.tdv-ring-heading{font-size:17px;letter-spacing:.015em;font-weight:800;padding-bottom:8px;border-bottom:1px solid #e5d5ba;}
 .tdv-ring-grid{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px;padding-top:8px;}
 .tdv-ring-cell{text-align:center;min-width:0;display:flex;flex-direction:column;align-items:center;gap:5px;}
-.tdv-ring-label{font-size:12px;line-height:1.25;min-height:30px;display:flex;align-items:center;justify-content:center;font-weight:650;}
-.tdv-ring{width:min(112px,100%);aspect-ratio:1;border-radius:50%;background:conic-gradient(var(--c) var(--p),#e5d9c5 0);display:grid;place-items:center;}
+.tdv-ring-label{font-size:15px;line-height:1.3;min-height:40px;display:flex;align-items:center;justify-content:center;font-weight:650;}
+.tdv-ring{width:min(132px,100%);aspect-ratio:1;border-radius:50%;background:conic-gradient(var(--c) var(--p),#e5d9c5 0);display:grid;place-items:center;}
 .tdv-ring-inner{width:76%;height:76%;border-radius:50%;background:#fffdf8;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;}
-.tdv-ring-inner b{font-size:20px;line-height:1.05;color:#5b3924;}
-.tdv-ring-inner span,.tdv-ring-remaining{font-size:11px;line-height:1.2;color:#70563e;}
-@media(max-width:850px){.tdv-ring-grid{grid-template-columns:repeat(3,minmax(0,1fr));}.tdv-ring{width:min(94px,100%);}.tdv-ring-inner b{font-size:17px;}}
+.tdv-ring-inner b{font-size:25px;line-height:1.05;color:#5b3924;}
+.tdv-ring-inner span,.tdv-ring-remaining{font-size:14px;line-height:1.3;color:#70563e;}
+@media(max-width:850px){.tdv-ring-grid{grid-template-columns:repeat(3,minmax(0,1fr));}.tdv-ring{width:min(114px,100%);} .tdv-ring-inner b{font-size:21px;}}
 @media(max-width:480px){.tdv-ring-grid{grid-template-columns:repeat(2,minmax(0,1fr));}}
+/* Readability overrides apply only while the ADMIN dashboard is mounted. */
+[data-testid="stMainBlockContainer"]:has(.st-key-admin_progress_kpis) h3 {font-size:1.5rem!important;}
+[data-testid="stMainBlockContainer"]:has(.st-key-admin_progress_kpis) [data-testid="stCaptionContainer"] p {font-size:.9rem!important;line-height:1.4!important;}
+[data-testid="stMainBlockContainer"]:has(.st-key-admin_progress_kpis) [data-testid="stSelectbox"] label p,
+[data-testid="stMainBlockContainer"]:has(.st-key-admin_progress_kpis) [data-testid="stSelectbox"] div[data-baseweb="select"] *,
+[data-testid="stMainBlockContainer"]:has(.st-key-admin_progress_kpis) [data-testid="stTextInput"] input,
+[data-testid="stMainBlockContainer"]:has(.st-key-admin_progress_kpis) [data-testid="stButton"] button p {font-size:1rem!important;}
+[data-testid="stMainBlockContainer"]:has(.st-key-admin_progress_kpis) .st-key-admin_progress_kpis [data-testid="stButton"] button {min-height:88px!important;}
+[data-testid="stMainBlockContainer"]:has(.st-key-admin_progress_kpis) .st-key-admin_progress_kpis [data-testid="stButton"] button p {font-size:1rem!important;}
+@media(max-width:480px){
+ .tdv-ring-label{font-size:14px;min-height:36px;}
+ .tdv-ring-inner span,.tdv-ring-remaining{font-size:12px;}
+}
 </style>"""
 
 def render_admin_dashboard(progress,project):
