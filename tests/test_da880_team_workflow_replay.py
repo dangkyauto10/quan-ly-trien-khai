@@ -139,11 +139,11 @@ class Replay(unittest.TestCase):
         self.db["VAN_CHUYEN"][0][7]="Đã giao một phần";before=deepcopy(self.db)
         with self.assertRaises(ValueError):team_change_plan(self.rows("QUAN_LY_DOI")[0],["P001"],"VC",self.tasks(),[],registrations=self.rows("DANG_KY_THANH_VIEN"),all_teams=self.rows("QUAN_LY_DOI"))
         self.assertEqual(self.db,before)
-    def test_document_existing_comma_gap(self):
+    def test_embedded_comma_name_resolves(self):
         points=[{"Mã điểm":"P","Tên xã/phường/đơn vị":"Báo, phát thanh và truyền hình tỉnh"}]
         selected,unknown=registered_site_defaults("Báo, phát thanh và truyền hình tỉnh",points)
-        self.assertEqual(selected,[])
-        self.assertEqual(len(unknown),2)
+        self.assertEqual(selected,["P"])
+        self.assertEqual(unknown,[])
     def test_document_unsupported_role_options(self):
         self.assertEqual(role_for_specialty("Điều phối / Giám sát"),"")
         self.assertEqual(role_for_specialty("Kho vận / Hậu cứ"),"")
