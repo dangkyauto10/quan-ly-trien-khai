@@ -16,7 +16,7 @@ import base64, io, json, uuid
 from urllib.parse import quote
 from types import SimpleNamespace
 from copy import deepcopy
-from preview_report_commit import numeric, allocated_report_item, atomic_report_requests
+from preview_report_commit import numeric, allocated_report_item, atomic_report_requests, pending_quantity, COMBINED_MODE, combined_report_plan, atomic_combined_report_requests
 from preview_handover import installer_handover, site_may_complete_installation
 from preview_site_rights import approved_team_site_overview
 from preview_hub import hub_plan, verify_vc_assignment, signed_receipt_lines
@@ -168,3 +168,38 @@ class ReportWorkflowUI(unittest.TestCase):
         a.session_state["photo_ok"]=True;a.session_state["drive_ok"]=False;a.run()
         self.assertFalse(a.exception);self.assertFalse(has_send(a))
         self.assertEqual(a.session_state["uploads"],0)
+
+    def test_combined_team_single_confirmation_atomic_completion(self):
+        a=app("combined");self.assertFalse(a.exception)
+        mode=next(r for r in a.radio if r.label=="Loại báo cáo")
+        self.assertIn("Đã giao hàng và lắp đặt xong",mode.options)
+        mode.set_value("Đã giao hàng và lắp đặt xong").run()
+        self.assertFalse(has_send(a))
+        a.session_state["gps_ok"]=False;a.run()
+        self.assertFalse(has_send(a))
+        a.session_state["gps_ok"]=True;a.run()
+        next(c for c in a.checkbox if c.label.startswith("Tôi xác nhận đã giao đủ")).check().run()
+        self.assertTrue(has_send(a))
+        send(a).click().run();self.assertFalse(a.exception);self.assertFalse(a.error)
+        d=a.session_state["db"]
+        self.assertTrue(all(r[7]=="Đã giao hàng" and r[12]==r[5] for r in d["VAN_CHUYEN"]))
+        self.assertTrue(all(r[7]=="Đã lắp đặt" and r[12]==r[5] for r in d["LAP_DAT"]))
+        self.assertEqual([r[5] for r in d["BAO_CAO_TRIEN_KHAI"]],["Đã giao hàng","Đã lắp đặt"])
+        self.assertEqual(len(d["TIEN_DO"]),1)
+        self.assertEqual(d["TIEN_DO"][0][4],3)
+        self.assertEqual(d["TIEN_DO"][0][6],3)
+        self.assertEqual(d["TIEN_DO"][0][7],"Hoàn thành")
+        self.assertEqual(len(d["NHAT_KY_HE_THONG"]),2)
+        self.assertEqual(a.session_state["uploads"],1)
+        a.run();self.assertFalse(has_send(a))
+    def test_combined_option_excluded_for_separate_teams(self):
+        a=app("vc");self.assertFalse(a.exception)
+        mode=next(r for r in a.radio if r.label=="Loại báo cáo")
+        self.assertNotIn("Đã giao hàng và lắp đặt xong",mode.options)
+    def test_combined_option_excluded_after_any_delivery(self):
+        a=app("combined")
+        next(r for r in a.radio if r.label=="Loại báo cáo").set_value("Đã giao hàng").run()
+        send(a).click().run();a.run()
+        self.assertFalse(a.exception)
+        mode=next(r for r in a.radio if r.label=="Loại báo cáo")
+        self.assertNotIn("Đã giao hàng và lắp đặt xong",mode.options)
