@@ -601,6 +601,14 @@ input {border-radius: 10px !important;}
     background:#dceaff; color:#173a73; font-weight:700;
   }
 }
+/* ADMIN mobile navigation is inline; desktop keeps the compact sidebar. */
+@media (min-width: 901px) {
+  .st-key-admin_mobile_nav {display:none !important;}
+}
+@media (max-width: 900px) {
+  .st-key-admin_desktop_nav {display:none !important;}
+  .st-key-admin_mobile_nav {display:block !important;}
+}
 .tdv-nav-title {
   color:#173a73; border-left:4px solid #155eef; padding:.25rem .5rem;
   font-weight:800; font-size:.98rem; letter-spacing:.01em;
@@ -1191,9 +1199,29 @@ def menu():
     if project_to_assign and destination=="👥 Đăng ký & quản lý đội":
         st.session_state["site_assign_project"]=project_to_assign
     if a and a["role"]=="ADMIN":
+        # The two responsive widgets share one navigation value, not one widget ID.
+        current=st.session_state.get("preview_menu")
+        if current not in opts:
+            current=opts[0]
+        st.session_state["preview_menu"]=current
+        def admin_nav_changed(widget_key):
+            st.session_state["preview_menu"]=st.session_state[widget_key]
+        st.session_state["admin_nav_desktop"]=current
+        st.session_state["admin_nav_mobile"]=current
         with st.sidebar:
-            st.markdown('<div class="tdv-nav-title">ĐIỀU HÀNH DỰ ÁN</div>',unsafe_allow_html=True)
-            return st.radio("CHỌN CHỨC NĂNG", opts, key="preview_menu")
+            with st.container(key="admin_desktop_nav"):
+                st.markdown('<div class="tdv-nav-title">ĐIỀU HÀNH DỰ ÁN</div>',unsafe_allow_html=True)
+                st.radio("CHỌN CHỨC NĂNG",opts,key="admin_nav_desktop",
+                         on_change=admin_nav_changed,args=("admin_nav_desktop",))
+        with st.container(key="admin_mobile_nav"):
+            st.selectbox("CHỌN CHỨC NĂNG",opts,key="admin_nav_mobile",
+                         on_change=admin_nav_changed,args=("admin_nav_mobile",))
+            if pending_count and current!="👥 Đăng ký & quản lý đội":
+                if st.button(f"📩 DUYỆT {pending_count} HỒ SƠ CHỜ",key="mobile_open_pending",
+                             use_container_width=True):
+                    st.session_state["_next_menu"]="👥 Đăng ký & quản lý đội"
+                    st.rerun()
+        return current
     return st.selectbox("CHỌN CHỨC NĂNG", opts, key="preview_menu")
 
 @st.cache_resource
@@ -2806,7 +2834,8 @@ def teams_and_approval():
     render_pending_approvals(
         read_sheet=read_sheet, sheet=sheet, client=client, auth=auth,
         audit=audit, lookup=lookup, sheet_datetime_serial=sheet_datetime_serial,
-        secret_accounts=st.secrets.get("accounts",{}),current_time=now)
+        secret_accounts=st.secrets.get("accounts",{}),current_time=now,
+        read_sheet_live=read_sheet_live)
     # Read-only impact preview: assess consequence BEFORE deleting an
     # approved registration in Sheets; no task/stock/account writes.
     links=[x for x in read_sheet("LIEN_KET_DANG_KY_DOI")
