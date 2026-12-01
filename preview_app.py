@@ -81,7 +81,8 @@ from preview_assignment import ROLE_TABS, TASK_SCHEMA
 from preview_remember import account_fingerprint
 from preview_handover import installer_handover, site_may_complete_installation
 from preview_report_commit import (atomic_report_requests, pending_quantity, numeric,
-                                   allocated_report_item)
+                                   allocated_report_item, COMBINED_MODE, combined_report_plan,
+                                   atomic_combined_report_requests)
 from preview_progress_rules import site_progress
 from preview_hub import hub_plan, received_by_site, signed_receipt_lines, qty_label, verify_vc_assignment
 from preview_user_guide import GUIDE_URL, render_guide
@@ -3803,13 +3804,20 @@ def report():
         vrows=[r for r in vc if (r["Mã dự án"],r["Mã điểm"])==chosen]
         lrows=[r for r in ld if (r["Mã dự án"],r["Mã điểm"])==chosen]
         modes=(["Đã giao hàng"] if vrows else [])+(["Đã lắp đặt"] if lrows else [])
+        if vrows and lrows and report_team.get("Loại nhiệm vụ")=="VC+KTV":
+            try:
+                combined_report_plan(chosen[0],chosen[1],tid,all_vc,all_ld,hub_rows,
+                                     read_sheet("KHO_PHAN_BO"))
+                modes.insert(0,COMBINED_MODE)
+            except ValueError:
+                pass
         if not modes:
             st.info("Điểm này hiện không còn nhiệm vụ VC/KTV chờ báo cáo. "
                     "Chọn điểm khác hoặc nhờ ADMIN kiểm tra phân công.")
             return
         if vrows and lrows:
-            st.caption("Đội VC+LĐ báo GIAO HÀNG trước, sau khi đã xác nhận "
-                       "giao đủ mới được báo LẮP ĐẶT XONG. Hai bước lưu riêng.")
+            st.caption("Đội VC+LĐ có thể xác nhận cả hai công việc một lần nếu đã giao đủ và lắp xong. "
+                       "Nếu chưa lắp xong, chọn Đã giao hàng trước. Hệ thống vẫn lưu hai nghiệp vụ riêng.")
         mode=st.radio("Loại báo cáo",modes,horizontal=True)
         if mode=="Đã lắp đặt" and not site_may_complete_installation(
                 chosen[0],chosen[1],lrows,all_vc,hub_rows):
@@ -3820,6 +3828,7 @@ def report():
         targets=({"VAN_CHUYEN":vrows} if mode=="Đã giao hàng" else
                  {"LAP_DAT":lrows} if mode=="Đã lắp đặt" else
                  {"VAN_CHUYEN":vrows,"LAP_DAT":lrows})
+        combined=mode==COMBINED_MODE
         st.write("**HÀNG HÓA ĐƯỢC PHÂN BỔ TẠI ĐIỂM**")
         st.caption("Tên hàng, đơn vị tính và số lượng lấy trực tiếp từ "
                    "KHO_PHAN_BO theo đúng dự án và địa điểm được chọn. "
@@ -3833,7 +3842,11 @@ def report():
             id_key="Mã nhiệm vụ VC" if tab=="VAN_CHUYEN" else "Mã nhiệm vụ LD"
             for r in rows:
                 try:
-                    item=allocated_report_item(r,site_allocations,mode)
+                    if combined:
+                        item=allocated_report_item(r,site_allocations,
+                            "Đã giao hàng" if tab=="VAN_CHUYEN" else "Đã lắp đặt")
+                    else:
+                        item=allocated_report_item(r,site_allocations,mode)
                     remaining=item["remaining"]
                 except ValueError as exc:
                     st.error("Phân bổ hàng tại điểm cần đối soát: "+str(exc))
@@ -3841,6 +3854,11 @@ def report():
                 if remaining<=0:
                     st.error("Số lượng còn lại không hợp lệ. Cần ADMIN đối soát.")
                     return
+                if combined and tab=="LAP_DAT":
+                    matching=next(x for x in sku_display if x["SKU"]==r.get("SKU",""))
+                    matching["SL cần lắp"]=f"{remaining:g}"
+                    increments[r[id_key]]=remaining
+                    continue
                 sku_display.append({
                     "SKU":r.get("SKU",""),
                     "Thiết bị":item["name"],
@@ -3852,7 +3870,7 @@ def report():
             st.markdown("**📍 " + (locs.get(chosen[1]) or chosen[1]) + "**")
             st.caption(f"Dự án: {chosen[0]} • Mã điểm: {chosen[1]} • "
                        f"{len(sku_display)} SKU • "
-                       f"{'Báo giao hàng' if mode == 'Đã giao hàng' else 'Báo lắp đặt'}")
+                       f"{'Giao hàng + lắp đặt' if combined else 'Báo giao hàng' if mode == 'Đã giao hàng' else 'Báo lắp đặt'}")
             display_centered_table(
                 sku_display, hide_index=True, use_container_width=True,
                 center_columns=("SKU", "SL cần giao", "SL cần lắp", "ĐVT"),
@@ -3930,6 +3948,11 @@ def report():
         if not eligible:
             st.info("Cần ảnh và" + (" GPS check-in." if require_gps else " đúng số ảnh quy định."))
             return
+        if combined:
+            st.info("Dùng ảnh minh chứng cho cả giao hàng và lắp đặt đã hoàn tất. Báo cáo gộp bắt buộc GPS.")
+            if not st.checkbox("Tôi xác nhận đã giao đủ hàng và lắp đặt xong tại điểm này.",
+                               key="confirm_combined_"+photo_key):
+                return
         if st.button("✅ GỬI BÁO CÁO",type="primary",use_container_width=True):
             if not any(v>0 for v in increments.values()):
                 st.error("Phải nhập SL thực tế vừa thực hiện lớn hơn 0.")
@@ -3968,6 +3991,16 @@ def report():
                         read_sheet("BAN_GIAO_TAP_KET")):
                     fail("Hàng VC chưa giao đủ hoặc chưa đối soát được; "
                          "không thể xác nhận lắp đặt.")
+            if combined:
+                try:
+                    live_team=lookup(read_sheet_live("QUAN_LY_DOI"),"Mã đội",tid)
+                    if not live_team or live_team.get("Loại nhiệm vụ")!="VC+KTV" or live_team.get("Trạng thái")!="Hoạt động":
+                        raise ValueError("Đội không còn quyền kiêm nhiệm.")
+                    combined_report_plan(chosen[0],chosen[1],tid,read_sheet_live("VAN_CHUYEN"),
+                                         read_sheet_live("LAP_DAT"),read_sheet_live("BAN_GIAO_TAP_KET"),
+                                         read_sheet_live("KHO_PHAN_BO"))
+                except ValueError as exc:
+                    fail(str(exc))
             if mode=="Đã giao hàng":
                 read_sheet.clear()
                 current_hub=read_sheet_live("BAN_GIAO_TAP_KET")
@@ -4025,18 +4058,39 @@ def report():
                 prior=read_sheet_live("BAO_CAO_TRIEN_KHAI")
                 prior_ids={str(r.get("Mã báo cáo") or next(iter(r.values()),""))
                            for r in prior}
-                requests,results=atomic_report_requests(
-                    sheets,rid,submitted_at,a["username"],a["role"],tid,
-                    chosen[0],chosen[1],mode,refreshed,increments,
-                    urls,maps,lat,lon,vc_latest,ld_latest,
-                    read_sheet_live("TIEN_DO"),
-                    p.get("Tên xã/phường/đơn vị",chosen[1]),prior_ids)
+                if combined:
+                    live_team=lookup(read_sheet_live("QUAN_LY_DOI"),"Mã đội",tid)
+                    if not live_team or live_team.get("Loại nhiệm vụ")!="VC+KTV" or live_team.get("Trạng thái")!="Hoạt động":
+                        raise ValueError("Đội không còn quyền kiêm nhiệm.")
+                    # Ensure no extra/changed tasks appeared during capture.
+                    current_v,current_l=combined_report_plan(chosen[0],chosen[1],tid,vc_latest,ld_latest,
+                        read_sheet_live("BAN_GIAO_TAP_KET"),read_sheet_live("KHO_PHAN_BO"))
+                    current_increments={r["Mã nhiệm vụ VC"]:pending_quantity(r,"Đã giao hàng") for r in current_v}
+                    current_increments.update({r["Mã nhiệm vụ LD"]:pending_quantity(r,"Đã lắp đặt") for r in current_l})
+                    if current_increments!=increments:
+                        raise ValueError("Số lượng hoặc nhiệm vụ đã đổi; cần tải lại.")
+                    requests,results=atomic_combined_report_requests(
+                        sheets,rid,submitted_at,a["username"],a["role"],tid,
+                        chosen[0],chosen[1],urls,maps,lat,lon,vc_latest,ld_latest,
+                        read_sheet_live("TIEN_DO"),p.get("Tên xã/phường/đơn vị",chosen[1]),
+                        prior_ids,read_sheet_live("BAN_GIAO_TAP_KET"),read_sheet_live("KHO_PHAN_BO"))
+                else:
+                    requests,results=atomic_report_requests(
+                        sheets,rid,submitted_at,a["username"],a["role"],tid,
+                        chosen[0],chosen[1],mode,refreshed,increments,
+                        urls,maps,lat,lon,vc_latest,ld_latest,
+                        read_sheet_live("TIEN_DO"),
+                        p.get("Tên xã/phường/đơn vị",chosen[1]),prior_ids)
                 phase="ghi đồng bộ Google Sheets"
                 client()[0].batch_update({"requests":requests})
                 read_sheet.clear()
                 st.session_state.pop("_report_attempt_pending",None)
-                st.success(f"Đã ghi {len(results)} nhiệm vụ theo SL THỰC TẾ. "
-                           "Báo cáo, trạng thái, tiến độ và nhật ký đã ghi cùng giao dịch.")
+                if combined:
+                    st.success(f"ĐÃ GIAO HÀNG VÀ LẮP ĐẶT XONG — {len(results)} nhiệm vụ đã ghi. "
+                               "Hai báo cáo và tiến độ đã lưu cùng giao dịch.")
+                else:
+                    st.success(f"Đã ghi {len(results)} nhiệm vụ theo SL THỰC TẾ. "
+                               "Báo cáo, trạng thái, tiến độ và nhật ký đã ghi cùng giao dịch.")
             except ValueError as exc:
                 read_sheet.clear()
                 st.error("KHÔNG ghi số liệu: "+str(exc)+
