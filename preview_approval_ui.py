@@ -177,12 +177,12 @@ def render_pending_approvals(*, read_sheet, sheet, client, auth, audit,
         kind=role_for_specialty(p.get("Chuyên môn",""))
         with st.container(border=True):
             st.markdown(f"**{p.get('Họ tên','')}** • {rid}")
-            st.write("**Điện thoại:** "+p.get("Số điện thoại",""))
+            st.write("**Điện thoại:** "+str(p.get("Số điện thoại","") or ""))
             st.write(f"**Chuyên môn tự đăng ký:** {p.get('Chuyên môn','')} "
                      f"→ {kind or 'Cần xử lý riêng'}")
-            st.write("**Phương tiện:** "+p.get("Phương tiện",""))
-            st.caption("Người gửi: "+(p.get("Người nhập hồ sơ") or "Hồ sơ cũ")+
-                       " • Đăng ký: "+p.get("Thời gian",""))
+            st.write("**Phương tiện:** "+str(p.get("Phương tiện","") or ""))
+            st.caption("Người gửi: "+str(p.get("Người nhập hồ sơ") or "Hồ sơ cũ")+
+                       " • Đăng ký: "+str(p.get("Thời gian","") or ""))
             with st.expander("Xem khu vực đã khai theo hợp đồng"):
                 st.write(p.get("Địa bàn đề xuất") or "Chưa khai")
             registered_project=str(p.get("Mã dự án đăng ký","")).strip()
@@ -222,7 +222,7 @@ def render_pending_approvals(*, read_sheet, sheet, client, auth, audit,
             if selected_ids:
                 st.write(f"**Đã chọn {len(selected_ids)} địa điểm**")
                 with st.expander("Xem danh sách và số lượng hàng đã phân bổ",expanded=False):
-                    st.write("\\n".join("- "+point_by_id[sid].get("Tên xã/phường/đơn vị",sid)
+                    st.write("\n".join("- "+point_by_id[sid].get("Tên xã/phường/đơn vị",sid)
                         for sid in selected_ids))
                     allocations=[r for r in read_sheet("KHO_PHAN_BO")
                         if r.get("Mã dự án")==project and r.get("Mã điểm") in selected_ids]
