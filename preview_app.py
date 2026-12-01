@@ -11,6 +11,7 @@ import hashlib
 import time
 import threading
 from preview_site_search import search_assigned_site
+from preview_quick_directions import navigation_points, navigation_html
 from v2_checked_append import checked_append, AppendUnconfirmed
 from v2_revoke_allocation import revoke_plan
 import unicodedata
@@ -1353,33 +1354,40 @@ def register(on_behalf=False):
                                      type(e).__name__ +
                                      "). Hãy nhờ ADMIN kiểm tra danh sách trước khi gửi lại.")
 
-def directions():
-    st.subheader("🗺️ Tìm địa điểm – Dẫn đường")
-    points = [r for r in read_sheet("DANH_SACH_DIEM") if r.get("Mã điểm") and r.get("Tên xã/phường/đơn vị")]
-    if not points:
-        st.info("Admin chưa tạo danh sách địa điểm.")
-        return
-    options = {f"{p['Tên xã/phường/đơn vị']} • {p['Mã điểm']}": p for p in points}
-    selected = st.selectbox("Gõ tên xã, phường hoặc đơn vị cần đến", list(options))
-    p = options[selected]
-    st.caption(p.get("Địa chỉ chi tiết") or p.get("Tỉnh/Thành") or "")
-    st.info("Có thể cho phép GPS để dùng vị trí đang đứng, hoặc để Google Maps tự xác định điểm xuất phát.")
-    loc = streamlit_geolocation()
-    lat = loc.get("latitude") if isinstance(loc, dict) else None
-    lon = loc.get("longitude") if isinstance(loc, dict) else None
-    destination = ((p.get("Vĩ độ") + "," + p.get("Kinh độ"))
-                   if p.get("Vĩ độ") and p.get("Kinh độ")
-                   else ", ".join(filter(None, [p["Tên xã/phường/đơn vị"],
-                                                 p.get("Địa chỉ chi tiết"), p.get("Tỉnh/Thành")])))
-    url = "https://www.google.com/maps/dir/?api=1&destination=" + quote(destination)
-    if lat is not None and lon is not None:
-        url += "&origin=" + quote(f"{lat},{lon}")
-    if not (p.get("Vĩ độ") and p.get("Kinh độ")):
-        st.warning("Điểm này chưa có GPS đã xác minh. Google Maps sẽ tìm "
-                   "theo tên/địa chỉ; hãy chọn đúng vị trí đích trên bản đồ "
-                   "trước khi bắt đầu chỉ đường.")
-    st.link_button("🧭 MỞ GOOGLE MAPS CHỈ ĐƯỜNG", url, use_container_width=True)
-    st.caption("Tìm đường không cấp quyền báo cáo nhiệm vụ.")
+def directions(compact=False):
+    """Navigation only; does not write GPS, task assignments or report data."""
+    if compact:
+        st.markdown("**🧭 TÌM ĐƯỜNG ĐẾN ĐỊA ĐIỂM TIẾP THEO**")
+    else:
+        st.subheader("🗺️ Tìm địa điểm – Dẫn đường")
+    try:
+        account=auth()
+        project=None
+        assigned=set()
+        if account and account.get("role")=="DOI_TRUONG":
+            tid=account.get("team_id")
+            team=lookup(read_sheet("QUAN_LY_DOI"),"Mã đội",tid)
+            if not team or team.get("Trạng thái")!="Hoạt động":
+                st.info("Chưa xác định được đội để tìm địa điểm.")
+                return
+            project=team.get("Mã dự án")
+            if not project:
+                st.info("Đội chưa có dự án.")
+                return
+            for tab,field in (("VAN_CHUYEN","Mã đội VC"),("LAP_DAT","Mã đội KTV")):
+                assigned.update((r.get("Mã dự án"),r.get("Mã điểm"))
+                                for r in read_sheet(tab)
+                                if r.get(field)==tid and r.get("Mã dự án")==project)
+        points=navigation_points(read_sheet("DANH_SACH_DIEM"),project,assigned)
+        if not points:
+            st.info("Chưa có địa điểm hoạt động để tìm đường.")
+            return
+        components.html(navigation_html(points),height=275,scrolling=True)
+        if not compact:
+            st.caption("Tìm đường không cấp quyền báo cáo nhiệm vụ.")
+    except Exception:
+        # A route-search failure must never prevent field reporting.
+        st.warning("Tạm thời chưa tải được tìm đường. Các nghiệp vụ báo cáo vẫn sử dụng bình thường.")
 
 
 def bulk_import_locations():
@@ -4212,7 +4220,10 @@ def main():
         elif view=="📦 Phân bổ":allocate()
         elif view=="👥 Đăng ký & quản lý đội":teams_and_approval()
         elif view=="📦 Bàn giao tập kết":hub_admin()
-        elif view=="📋 Báo cáo nhiệm vụ":report()
+        elif view=="📋 Báo cáo nhiệm vụ":
+            if (st.session_state.get("auth") or {}).get("role")=="DOI_TRUONG":
+                directions(compact=True)
+            report()
         elif view=="📊 Báo cáo tiến độ":dashboard()
     except Exception as e:
         if isinstance(e, PreviewSheetReadError):
