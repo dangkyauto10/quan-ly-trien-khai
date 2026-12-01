@@ -10,7 +10,7 @@ def coordinates(lat, lon):
         return None
     if not math.isfinite(a) or not math.isfinite(b) or not (-90<=a<=90 and -180<=b<=180):
         return None
-    return f"{a:g},{b:g}"
+    return ",".join(f"{v:.8f}".rstrip("0").rstrip(".") or "0" for v in (a,b))
 
 def navigation_points(rows, project=None, assigned=()):
     """Search only active sites; prioritize assigned points without giving reporting rights."""
