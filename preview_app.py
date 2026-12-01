@@ -3854,10 +3854,10 @@ def report():
                 if remaining<=0:
                     st.error("Số lượng còn lại không hợp lệ. Cần ADMIN đối soát.")
                     return
+                increments[r[id_key]]=remaining
                 if combined and tab=="LAP_DAT":
                     matching=next(x for x in sku_display if x["SKU"]==r.get("SKU",""))
                     matching["SL cần lắp"]=f"{remaining:g}"
-                    increments[r[id_key]]=remaining
                     continue
                 sku_display.append({
                     "SKU":r.get("SKU",""),
@@ -3865,7 +3865,6 @@ def report():
                     "SL cần " + ("giao" if tab=="VAN_CHUYEN" else "lắp"):
                         f"{remaining:g}",
                     "ĐVT":item["unit"]})
-                increments[r[id_key]]=remaining
         with st.container(border=True):
             st.markdown("**📍 " + (locs.get(chosen[1]) or chosen[1]) + "**")
             st.caption(f"Dự án: {chosen[0]} • Mã điểm: {chosen[1]} • "
