@@ -58,4 +58,6 @@ render_admin_dashboard(sample(),"DA880")
         markup=readable_table(pd.DataFrame([{"Điểm":"<script>alert(1)</script>"},{"Điểm":"Xã A"}]))
         self.assertIn("&lt;script&gt;",markup)
         self.assertNotIn("<script>",markup)
-        self.assertEqual(markup.count("<tr>"),3)
+        import re
+        self.assertEqual(len(re.findall(r"<tr(?:\s[^>]*)?>",markup)),3)
+        self.assertEqual(markup.split("<tbody>",1)[1].count("<tr>"),2)
