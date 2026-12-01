@@ -2,7 +2,7 @@ import unittest
 from copy import deepcopy
 from streamlit.testing.v1 import AppTest
 from preview_leadership import build_progress
-from preview_admin_dashboard import CARDS, detail_sites, sku_table, ring_html
+from preview_admin_dashboard import CARDS, detail_sites, sku_table, ring_html, readable_table
 
 def sample():
     p="DA880"
@@ -51,3 +51,11 @@ render_admin_dashboard(sample(),"DA880")
         app.text_input(key="admin_progress_filter_DA880_sites_allocated").set_value("Điểm 12").run()
         self.assertFalse(app.exception)
         self.assertTrue(len(app.dataframe[0].value)<136)
+
+
+    def test_readable_table_escapes_and_preserves_rows(self):
+        import pandas as pd
+        markup=readable_table(pd.DataFrame([{"Điểm":"<script>alert(1)</script>"},{"Điểm":"Xã A"}]))
+        self.assertIn("&lt;script&gt;",markup)
+        self.assertNotIn("<script>",markup)
+        self.assertEqual(markup.count("<tr>"),3)

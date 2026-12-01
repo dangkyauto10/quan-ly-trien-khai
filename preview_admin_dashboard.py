@@ -74,12 +74,12 @@ CSS="""<style>
 .st-key-admin_progress_kpis [data-testid="stButton"] button {
     width:100%; min-height:88px!important; padding:10px!important;
     background:#faf3e4; border:1px solid #dfcbb0; border-radius:9px;
-    color:#5b3924; text-align:left; justify-content:flex-start;
+    color:#5b3924; text-align:center; justify-content:center;
 }
 .st-key-admin_progress_kpis [data-testid="stButton"] button:hover {background:#f2e2c7;border-color:#ad791c;}
 .st-key-admin_progress_kpis [data-testid="stButton"] button[kind="primary"] {background:#ecd6ac;color:#5b3924;border:2px solid #ad791c;}
-.st-key-admin_progress_kpis [data-testid="stButton"] button p {font-size:16px!important;line-height:1.35!important;text-align:left;}
-.st-key-admin_progress_kpis [data-testid="stButton"] button strong {font-size:34px!important;line-height:1.12;color:#5b3924;}
+.st-key-admin_progress_kpis [data-testid="stButton"] button p {font-size:19px!important;font-weight:650!important;line-height:1.35!important;text-align:center;}
+.st-key-admin_progress_kpis [data-testid="stButton"] button strong {font-size:29px!important;line-height:1.18;color:#5b3924;}
 .tdv-ring-panel{padding:10px 12px 12px;background:#faf3e4;border:1px solid #dfcbb0;border-radius:9px;color:#5b3924;}
 .tdv-ring-heading{font-size:17px;letter-spacing:.015em;font-weight:800;padding-bottom:8px;border-bottom:1px solid #e5d5ba;}
 .tdv-ring-grid{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px;padding-top:8px;}
@@ -99,12 +99,25 @@ CSS="""<style>
 [data-testid="stMainBlockContainer"]:has(.st-key-admin_progress_kpis) [data-testid="stTextInput"] input,
 [data-testid="stMainBlockContainer"]:has(.st-key-admin_progress_kpis) [data-testid="stButton"] button p {font-size:1rem!important;}
 [data-testid="stMainBlockContainer"]:has(.st-key-admin_progress_kpis) .st-key-admin_progress_kpis [data-testid="stButton"] button {min-height:88px!important;}
-[data-testid="stMainBlockContainer"]:has(.st-key-admin_progress_kpis) .st-key-admin_progress_kpis [data-testid="stButton"] button p {font-size:1rem!important;}
+[data-testid="stMainBlockContainer"]:has(.st-key-admin_progress_kpis) .st-key-admin_progress_kpis [data-testid="stButton"] button p {font-size:19px!important;font-weight:650!important;}
 @media(max-width:480px){
  .tdv-ring-label{font-size:14px;min-height:36px;}
  .tdv-ring-inner span,.tdv-ring-remaining{font-size:12px;}
 }
+.tdv-ring-panel{margin-bottom:8px;}
+.tdv-detail-heading{font-size:18px;font-weight:750;color:#5b3924;line-height:1.5;margin:4px 0;}
+.tdv-admin-table{overflow:auto;max-height:310px;border:1px solid #dfcbb0;border-radius:8px;}
+.tdv-admin-table table{width:100%;border-collapse:separate;border-spacing:0;font-size:15px!important;line-height:1.45;color:#332a22;}
+.tdv-admin-table th,.tdv-admin-table td{font-size:15px!important;padding:8px 9px!important;white-space:nowrap;border-bottom:1px solid #e5d5ba;}
+.tdv-admin-table th{position:sticky;top:0;background:#f2e2c7;font-weight:750!important;color:#5b3924;z-index:1;}
+.tdv-admin-table td{font-weight:600!important;background:#fffdf8;}
+.tdv-admin-table tbody tr:nth-child(even) td{background:#faf3e4;}
+[data-testid="stMainBlockContainer"]:has(.st-key-admin_progress_kpis) [data-testid="stTextInput"] input{font-size:16px!important;font-weight:600;}
+[data-testid="stMainBlockContainer"]:has(.st-key-admin_progress_kpis) [data-testid="stExpander"] summary p{font-size:16px!important;font-weight:650!important;}
 </style>"""
+
+def readable_table(frame):
+    return '<div class="tdv-admin-table">'+frame.to_html(index=False,escape=True,border=0,na_rep="")+'</div>'
 
 def render_admin_dashboard(progress,project):
     """Only read already-calculated metrics; all selection state is UI-local."""
@@ -124,10 +137,12 @@ def render_admin_dashboard(progress,project):
                     st.session_state[state_key]=key
                     st.rerun()
     st.markdown(ring_html(progress["metrics"]),unsafe_allow_html=True)
-    st.caption("Tập kết tính theo điểm đủ SKU, không phải số chuyến. Các nhóm có thể trùng nhau; không cộng các vòng tròn thành tổng.")
+    # Explain the counting convention in a collapsed help item, not on top of the chart.
+    with st.expander("Cách tính tiến độ",expanded=False):
+        st.write("Tập kết tính theo điểm đủ SKU, không phải số chuyến. Các nhóm có thể trùng nhau; không cộng các vòng tròn thành tổng.")
     label=next(label for key,label,_ in CARDS if key==selected)
     rows=detail_sites(progress,selected)
-    st.markdown(f"**CHI TIẾT · {label} · {len(rows)} điểm**")
+    st.markdown(f'<div class="tdv-detail-heading">CHI TIẾT · {escape(label)} · {len(rows)} điểm</div>',unsafe_allow_html=True)
     if not rows:
         st.info("Chưa có điểm thuộc chỉ số này.")
         return
@@ -138,13 +153,15 @@ def render_admin_dashboard(progress,project):
         st.info("Không có điểm khớp nội dung tìm kiếm.")
         return
     table=pd.DataFrame(point_table(filtered,selected))
-    st.dataframe(table,hide_index=True,use_container_width=True,height=min(310,40+35*len(filtered)))
+    st.markdown(readable_table(table),unsafe_allow_html=True)
+    with st.expander("Bảng tương tác – sắp xếp, sao chép",expanded=False):
+        st.dataframe(table,hide_index=True,use_container_width=True,height=min(310,40+35*len(filtered)))
     with st.expander("Xem số lượng từng SKU tại một điểm",expanded=False):
         index={p["point_id"]:p for p in filtered}
         point=st.selectbox("Chọn điểm",list(index),
             format_func=lambda pid:index[pid]["name"]+" • "+pid,
             key=f"admin_progress_point_{project}_{selected}")
         if index[point]["skus"]:
-            st.dataframe(sku_table(index[point]),hide_index=True,use_container_width=True)
+            st.markdown(readable_table(pd.DataFrame(sku_table(index[point]))),unsafe_allow_html=True)
         else:
             st.info("Điểm chưa có SKU phân bổ.")

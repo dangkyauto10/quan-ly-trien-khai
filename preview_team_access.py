@@ -109,3 +109,20 @@ def friendly_account_name(account, teams):
     matches=[t for t in teams if t.get("Mã đội")==tid and
              t.get("Trạng thái")=="Hoạt động"]
     return matches[0].get("Tên đội/đội trưởng") or username if len(matches)==1 else username
+
+
+def admin_login_alias(typed, accounts, teams):
+    """Resolve the requested short ADMIN name to the original credential.
+    Never override an existing username or a real team display name.
+    """
+    raw=str(typed or "").strip()
+    if raw!="admin" or raw in accounts:
+        return typed
+    original=accounts.get("admin_preview")
+    if not isinstance(original,Mapping) or str(original.get("role","")).upper()!="ADMIN":
+        return typed
+    if any(r.get("Trạng thái")=="Hoạt động" and
+           normalized_name(r.get("Tên đội/đội trưởng"))=="admin"
+           for r in teams or ()):
+        return typed
+    return "admin_preview"

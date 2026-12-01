@@ -458,7 +458,7 @@ st.markdown("""
     border-bottom: 1px solid #edf2f7;
   }
   .tdv-hero-title {
-    font-size: clamp(1.08rem, 4.8vw, 1.32rem);
+    font-size: clamp(1.32rem, 5.4vw, 1.6rem);
     font-weight: 700;
     gap: 0.28rem;
     line-height: 1.45 !important;
@@ -573,9 +573,9 @@ input {border-radius: 10px !important;}
     padding:.25rem .1rem .4rem; margin:0;
     min-height:0; border-bottom:1px solid #dbe5f2;
   }
-  .tdv-hero-title {font-size:1.45rem; min-height:0; padding:0; gap:.4rem; line-height:1.35 !important;}
+  .tdv-hero-title {font-size:2rem; min-height:0; padding:0; gap:.4rem; line-height:1.35 !important;}
   .tdv-hero-name {padding:.06rem 0; line-height:1.35 !important;}
-  .tdv-hero-icon {width:2rem;height:2rem;}
+  .tdv-hero-icon {width:2.5rem;height:2.5rem;}
   .tdv-hero-subtitle {font-size:.80rem !important; margin:0; line-height:1.3;}
   .tdv-preview-tag {font-size:.72rem !important; margin:0; padding:.12rem .45rem;}
   .stApp [data-testid="stWidgetLabel"] p,
@@ -626,7 +626,6 @@ st.markdown(f"""
     <span class="tdv-hero-name" lang="vi">QU&#7842;N L&#221; D&#7920; &#193;N</span>
   </div>
   <div class="tdv-hero-subtitle">( Hệ thống Điều hành - Triển khai )</div>
-  <div class="tdv-preview-tag">Bản nâng cấp nghiệp vụ · 30/11/2026</div>
 </div>
 """, unsafe_allow_html=True)
 
@@ -1068,6 +1067,10 @@ def login(team_only=False):
         st.warning("Hãy chọn dự án và họ tên đội trưởng trước khi đăng nhập.")
         return
     accounts=effective_accounts()
+    # Preserve the original account, password, fingerprint and lockout; admin is only a login alias.
+    if not team_only:
+        from preview_team_access import admin_login_alias
+        typed=admin_login_alias(typed,accounts,login_teams)
     username,reason=resolve_login_username(
         typed,accounts,login_teams,
         project_id=None if chosen_project=="Tự xác định" else chosen_project)
@@ -1179,7 +1182,7 @@ def menu():
         name=friendly_account_name(a,read_sheet("QUAN_LY_DOI")) if a["role"]=="DOI_TRUONG" else a["username"]
         account_area=st.sidebar if a["role"]=="ADMIN" else st.container()
         with account_area:
-            st.caption(f"Đã đăng nhập: {name} • {a['role']}")
+            st.caption("Đã đăng nhập: admin" if a["role"]=="ADMIN" else f"Đã đăng nhập: {name} • {a['role']}")
             if st.button("Đăng xuất"):
                 st.session_state.pop("auth", None)
                 st.session_state["_remember_action"] = "remove"
@@ -4171,7 +4174,7 @@ def dashboard():
     )
     m=progress["metrics"]
     total=max(0,int(m.get("sites",0) or 0))
-    st.caption("Số liệu lúc "+now().replace("T"," ")[:19]+
+    st.caption("Số liệu lúc "+datetime.fromisoformat(now()).strftime("%d/%m/%Y %H:%M:%S")+
                " (giờ Việt Nam) • Nhấn CẬP NHẬT để làm mới.")
     if (auth() or {}).get("role")=="ADMIN":
         render_admin_dashboard(progress,project)

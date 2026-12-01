@@ -62,3 +62,14 @@ class ProjectLoginSuggestionTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class AdminAliasTests(unittest.TestCase):
+    def test_alias_preserves_original_identity_and_role(self):
+        from preview_team_access import admin_login_alias
+        accounts={"admin_preview":{"role":"ADMIN","team_id":""}}
+        self.assertEqual(admin_login_alias("admin",accounts,[]),"admin_preview")
+        self.assertEqual(admin_login_alias("admin_preview",accounts,[]),"admin_preview")
+        self.assertEqual(admin_login_alias("admin",{"admin_preview":{"role":"DOI_TRUONG"}},[]),"admin")
+        self.assertEqual(admin_login_alias("admin",{**accounts,"admin":{"role":"ADMIN"}},[]),"admin")
+        self.assertEqual(admin_login_alias("admin",accounts,[team("T","admin","DA880")]),"admin")
