@@ -54,6 +54,7 @@ from preview_allocation_groups import (
     match_contract_locations, read_contract_locations_excel, preview_basket
 )
 from preview_leadership import build_progress, display_amount
+from preview_admin_dashboard import render_admin_dashboard
 from preview_leader_access import (
     LEADER_SESSION_USERNAME, check_leader_password,
     make_leader_session, verify_leader_session
@@ -4172,6 +4173,9 @@ def dashboard():
     total=max(0,int(m.get("sites",0) or 0))
     st.caption("Số liệu lúc "+now().replace("T"," ")[:19]+
                " (giờ Việt Nam) • Nhấn CẬP NHẬT để làm mới.")
+    if (auth() or {}).get("role")=="ADMIN":
+        render_admin_dashboard(progress,project)
+        return
     cards=[
         ("Điểm dự án","sites"),
         ("Đã phân bổ hàng","sites_allocated"),
