@@ -5,10 +5,12 @@ checks and corrects registered project sites, then approves and assigns
 all allocated SKU tasks in the same atomic Google Sheets transaction.
 """
 import streamlit as st
+import hashlib
+from functools import lru_cache
 from collections import defaultdict
 from decimal import Decimal, InvalidOperation
 from preview_assignment import (
-    ROLE_TABS, site_assignment_plan, compact_site_assignment_requests
+    ROLE_TABS, TASK_SCHEMA, site_assignment_plan, compact_site_assignment_requests
 )
 from preview_registration import (
     role_for_specialty, team_id_from_registration, matching_teams
@@ -98,16 +100,40 @@ def registered_site_defaults(declared_text, locations):
             continue
         by_id[_area_key(sid)] = sid
         by_name.setdefault(name, []).append(sid)
-    proposed = [v.strip() for v in str(declared_text or "").split(",") if v.strip()]
-    selected, unmatched = [], []
-    for part in proposed:
-        key = _area_key(part)
-        options = ([by_id[key]] if key in by_id else by_name.get(key, []))
-        if len(options) == 1:
-            if options[0] not in selected:
-                selected.append(options[0])
-        else:
+    # Existing registrations use comma-separated names, including names with
+    # embedded commas. Find the best exact segmentation; never guess ties.
+    tokens = [v.strip() for v in str(declared_text or "").split(",") if v.strip()]
+    @lru_cache(maxsize=None)
+    def solve(i):
+        if i==len(tokens):
+            return 0, ((),)
+        score, tails=solve(i+1)
+        best=score
+        paths=[((None,tokens[i]),)+tail for tail in tails]
+        for j in range(i+1,len(tokens)+1):
+            part=", ".join(tokens[i:j])
+            key=_area_key(part)
+            options=[by_id[key]] if key in by_id else by_name.get(key,[])
+            if len(options)!=1:
+                continue
+            score,tails=solve(j)
+            score+=j-i
+            candidates=[((options[0],part),)+tail for tail in tails]
+            if score>best:
+                best,paths=score,candidates
+            elif score==best:
+                paths.extend(candidates)
+            paths=list(dict.fromkeys(paths))[:2]
+        return best,tuple(paths[:2])
+    _, paths=solve(0)
+    if len(paths)!=1:
+        return [], [str(declared_text or "")]
+    selected, unmatched=[],[]
+    for sid,part in paths[0]:
+        if sid is None:
             unmatched.append(part)
+        elif sid not in selected:
+            selected.append(sid)
     return selected, unmatched
 
 
@@ -180,39 +206,47 @@ def render_pending_approvals(*, read_sheet, sheet, client, auth, audit,
             point_by_id={r["Mã điểm"]:r for r in locations}
             defaults,unknown=registered_site_defaults(
                 p.get("Địa bàn đề xuất"),locations)
-            with st.form("review_form_"+rid):
-                decision=st.selectbox("Trạng thái duyệt",
-                    ["Chờ duyệt","Đã duyệt","Từ chối"],
-                    index=0,key="review_status_"+rid)
-                selected_ids=st.multiselect(
-                    "Địa điểm đội trưởng đã đăng ký — ADMIN thêm/bỏ/sửa tại đây",
-                    list(point_by_id),default=defaults,
-                    format_func=lambda sid:(
-                        point_by_id[sid].get("Tên xã/phường/đơn vị",sid)+
-                        " • "+sid),key="review_sites_"+rid)
-                if unknown:
-                    st.warning("Địa điểm tự khai chưa khớp danh mục dự án: "+
-                               ", ".join(unknown)+
-                               ". ADMIN chọn lại địa điểm đúng bên trên.")
-                allocations=[r for r in read_sheet("KHO_PHAN_BO")
-                             if r.get("Mã dự án")==project
-                             and r.get("Mã điểm") in selected_ids]
-                if selected_ids:
-                    st.caption(f"Đã chọn {len(selected_ids)} địa điểm. "
-                               "Hàng theo SKU đã phân bổ sẽ được liên kết khi duyệt; điểm chưa phân bổ vẫn được duyệt.")
-                    st.dataframe([{
-                        "Địa điểm":point_by_id[r["Mã điểm"]].get("Tên xã/phường/đơn vị",""),
-                        "SKU":r.get("SKU",""),
-                        "SL phân bổ":r.get("SL phân bổ","")}
-                        for r in allocations],hide_index=True,
-                        use_container_width=True,height=180)
-                reviewed=st.checkbox(
-                    "Tôi đã đối chiếu hợp đồng, kiểm tra danh sách địa điểm "
-                    "và xác nhận cấp địa điểm cho đội.",
-                    key="review_contract_"+rid)
-                submitted=st.form_submit_button(
-                    "XÁC NHẬN DUYỆT / TỪ CHỐI",use_container_width=True)
-            if not submitted:
+            # Live widgets instead of form-buffered values: preview is refreshed
+            # whenever ADMIN edits the chosen sites, on mobile and desktop.
+            decision=st.selectbox("Trạng thái duyệt",
+                ["Chờ duyệt","Đã duyệt","Từ chối"],
+                index=0,key="review_status_"+rid)
+            selected_ids=st.multiselect(
+                "Địa điểm chính thức — ADMIN thêm/bỏ/sửa",
+                list(point_by_id),default=defaults,
+                format_func=lambda sid:point_by_id[sid].get("Tên xã/phường/đơn vị",sid),
+                key="review_sites_"+rid)
+            if unknown:
+                st.warning("Địa điểm tự khai chưa khớp: "+", ".join(unknown)+
+                           ". ADMIN chọn lại theo danh mục.")
+            if selected_ids:
+                st.write(f"**Đã chọn {len(selected_ids)} địa điểm**")
+                with st.expander("Xem danh sách và số lượng hàng đã phân bổ",expanded=False):
+                    st.write("\\n".join("- "+point_by_id[sid].get("Tên xã/phường/đơn vị",sid)
+                        for sid in selected_ids))
+                    allocations=[r for r in read_sheet("KHO_PHAN_BO")
+                        if r.get("Mã dự án")==project and r.get("Mã điểm") in selected_ids]
+                    if allocations:
+                        st.dataframe([{
+                            "Địa điểm":point_by_id[r["Mã điểm"]].get("Tên xã/phường/đơn vị",""),
+                            "SKU":r.get("SKU",""),"SL phân bổ":r.get("SL phân bổ","")
+                        } for r in allocations],hide_index=True,use_container_width=True,height=180)
+            signature=hashlib.sha256(repr((rid,project,kind,tuple(sorted(selected_ids)),decision)).encode()).hexdigest()[:16]
+            reviewed=st.checkbox(
+                "Đã đối chiếu hợp đồng và xác nhận đúng danh sách địa điểm."
+                if decision!="Từ chối" else "Xác nhận từ chối hồ sơ này.",
+                key="review_contract_"+signature)
+            enabled=reviewed and (decision=="Từ chối" or
+                                  (decision=="Đã duyệt" and bool(kind) and bool(selected_ids)))
+            if decision=="Chờ duyệt":
+                st.info("Chọn Đã duyệt hoặc Từ chối để tiếp tục.")
+            elif decision=="Đã duyệt" and not kind:
+                st.error("Chuyên môn này chưa thuộc nghiệp vụ VC/KTV/VC+KTV.")
+            submitted=st.button(
+                "✅ DUYỆT & GIAO ĐỊA ĐIỂM" if decision!="Từ chối" else "XÁC NHẬN TỪ CHỐI",
+                use_container_width=True,type="primary",key="review_submit_"+rid,
+                disabled=not enabled)
+            if not submitted or not enabled:
                 continue
             if decision=="Chờ duyệt":
                 st.info("Hồ sơ vẫn chờ duyệt; chưa ghi thay đổi.")
@@ -404,6 +438,24 @@ def render_pending_approvals(*, read_sheet, sheet, client, auth, audit,
                             tables,allocated,tid))
                 client()[0].batch_update({"requests":request})
                 read_sheet.clear()
+                confirmed=lookup(fresh("DANG_KY_THANH_VIEN"),"Mã đăng ký",rid)
+                if not confirmed or confirmed.get("Trạng thái duyệt")!=decision:
+                    raise RuntimeError("Chưa xác nhận trạng thái hồ sơ.")
+                if decision=="Đã duyệt":
+                    confirmed_team=lookup(fresh("QUAN_LY_DOI"),"Mã đội",tid)
+                    rights=right_updates_for_approval(live["_row"],kind,selected_ids)
+                    if (confirmed.get("Mã đội được gán")!=tid or not confirmed_team
+                        or confirmed_team.get("Mã dự án")!=project
+                        or confirmed_team.get("Loại nhiệm vụ")!=kind
+                        or confirmed_team.get("Trạng thái")!="Hoạt động"
+                        or confirmed.get("Điểm VC Admin duyệt","")!=rights["VAN_CHUYEN"]
+                        or confirmed.get("Điểm LĐ Admin duyệt","")!=rights["LAP_DAT"]):
+                        raise RuntimeError("Chưa xác nhận đội hoặc quyền điểm.")
+                    for tab,expected in site_plan.items():
+                        task_field,owner_field,_=TASK_SCHEMA[tab]
+                        actual={r.get(task_field):r for r in fresh(tab)}
+                        if any(actual.get(r.get(task_field),{}).get(owner_field)!=tid for r in expected):
+                            raise RuntimeError("Chưa xác nhận giao nhiệm vụ.")
                 audit(auth()["username"],"XÉT DUYỆT ĐỘI TRƯỞNG",
                       "DANG_KY_THANH_VIEN",rid,"OK",
                       f"{decision}/{tid}/{project}"+
