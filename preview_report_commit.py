@@ -195,3 +195,68 @@ def atomic_report_requests(sheet_ids, rid, stamp, actor, role, team_id,
         "sheetId":sheet_ids["NHAT_KY_HE_THONG"],
         "rows":[_row(journal)],"fields":"userEnteredValue"}}
     return [report_request,*task_updates,progress_request,audit_request], changes
+
+
+COMBINED_MODE="Đã giao hàng và lắp đặt xong"
+
+def combined_report_plan(project,point,team_id,all_vc,all_ld,hub_rows,allocations):
+    """Only a clean, wholly assigned direct-delivery site may use one-click completion.
+    Partially reported sites and signed hub receipts keep their existing separate flow.
+    """
+    if not project or not point or not team_id:
+        raise ValueError("Thiếu dự án, điểm hoặc đội.")
+    def selected(rows):
+        return [r for r in rows if r.get("Mã dự án")==project and r.get("Mã điểm")==point]
+    vc,ld=selected(all_vc),selected(all_ld)
+    if not vc or not ld:
+        raise ValueError("Thiếu nhiệm vụ giao hàng hoặc lắp đặt.")
+    if selected(hub_rows):
+        raise ValueError("Điểm đã có hồ sơ tập kết; dùng báo cáo riêng.")
+    quantities={}
+    for mode,rows,initial in (("Đã giao hàng",vc,"Chưa giao"),("Đã lắp đặt",ld,"Chưa lắp")):
+        _,key,owner,planned,_,_,_=CONFIG[mode]
+        ids=set(); sku_map={}
+        for r in rows:
+            sku=r.get("SKU"); ident=r.get(key)
+            if (not sku or sku in sku_map or not ident or ident in ids or
+                r.get(owner)!=team_id or r.get("Trạng thái")!=initial or
+                any(str(r.get(k) or "").strip() for k in ("SL thực tế","Mã báo cáo","Link ảnh","Thời gian báo cáo"))):
+                raise ValueError("Nhiệm vụ không còn nguyên trạng hoặc không cùng đội; dùng báo cáo riêng.")
+            ids.add(ident)
+            item=allocated_report_item(r,allocations,mode)
+            sku_map[sku]=item["allocated"]
+        quantities[mode]=sku_map
+    if quantities["Đã giao hàng"]!=quantities["Đã lắp đặt"]:
+        raise ValueError("Danh mục hoặc số lượng giao và lắp không khớp.")
+    return vc,ld
+
+def atomic_combined_report_requests(sheet_ids,rid,stamp,actor,role,team_id,project,point,
+                                   photo_urls,maps_url,latitude,longitude,all_vc,all_ld,
+                                   progress,place_name,existing_report_ids,hub_rows,allocations):
+    """Write both report rows, both task sets, one final progress row, both logs, atomically."""
+    import math
+    try:
+        lat,lon=float(latitude),float(longitude)
+    except (TypeError,ValueError):
+        raise ValueError("Báo cáo gộp yêu cầu GPS thực tế.")
+    if not (math.isfinite(lat) and math.isfinite(lon) and abs(lat)<=90 and abs(lon)<=180):
+        raise ValueError("GPS không hợp lệ.")
+    if not photo_urls or len(photo_urls)>5:
+        raise ValueError("Báo cáo gộp yêu cầu 1–5 ảnh minh chứng.")
+    vc,ld=combined_report_plan(project,point,team_id,all_vc,all_ld,hub_rows,allocations)
+    vc_ids={r["Mã nhiệm vụ VC"]:pending_quantity(r,"Đã giao hàng") for r in vc}
+    ld_ids={r["Mã nhiệm vụ LD"]:pending_quantity(r,"Đã lắp đặt") for r in ld}
+    if set(vc_ids)&set(ld_ids):
+        raise ValueError("Mã nhiệm vụ VC và LĐ bị trùng.")
+    rid_ld=rid+"-LD"
+    req_v,changes_v=atomic_report_requests(sheet_ids,rid,stamp,actor,role,team_id,
+        project,point,"Đã giao hàng",vc,vc_ids,photo_urls,maps_url,lat,lon,
+        all_vc,all_ld,progress,place_name,existing_report_ids)
+    vc_after=[{**r,"Trạng thái":"Đã giao hàng","SL thực tế":r["SL giao"]}
+              if r.get("Mã dự án")==project and r.get("Mã điểm")==point and r.get("Mã nhiệm vụ VC") in vc_ids else r for r in all_vc]
+    req_l,changes_l=atomic_report_requests(sheet_ids,rid_ld,stamp,actor,role,team_id,
+        project,point,"Đã lắp đặt",ld,ld_ids,photo_urls,maps_url,lat,lon,
+        vc_after,all_ld,progress,place_name,set(existing_report_ids)|{rid})
+    # Drop the intermediate progress update (also avoids duplicate append when no existing row).
+    # Both independent reports carry a common photo set and a traceable pair of report IDs.
+    return req_v[:-2]+[req_v[-1]]+req_l,{**changes_v,**changes_l}
