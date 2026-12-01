@@ -57,3 +57,29 @@ class MobileApprovalTests(unittest.TestCase):
         selected,unknown=registered_site_defaults("A, B",sites)
         self.assertEqual(selected,[])
         self.assertTrue(unknown)
+
+class ResponsiveNavigationTests(unittest.TestCase):
+    def test_desktop_and_mobile_share_selection(self):
+        import ast
+        from pathlib import Path
+        source=(Path(__file__).resolve().parents[1]/"preview_app.py").read_text(encoding="utf-8")
+        tree=ast.parse(source)
+        menu=next(n for n in tree.body if isinstance(n,ast.FunctionDef) and n.name=="menu")
+        app_source="""
+import streamlit as st
+def sync_remembered_login():pass
+def auth():return {"username":"test","role":"ADMIN"}
+def reconcile_deleted_captains():pass
+def read_sheet(tab):return [{"Trạng thái duyệt":"Chờ duyệt"}] if tab=="DANG_KY_THANH_VIEN" else []
+"""+ast.get_source_segment(source,menu)+"\nst.write(menu())"
+        app=AppTest.from_string(app_source,default_timeout=30).run()
+        self.assertFalse(app.exception)
+        app.selectbox(key="admin_nav_mobile").set_value("👥 Đăng ký & quản lý đội").run()
+        self.assertFalse(app.exception)
+        self.assertEqual(app.radio(key="admin_nav_desktop").value,"👥 Đăng ký & quản lý đội")
+        app.radio(key="admin_nav_desktop").set_value("📦 Phân bổ").run()
+        self.assertFalse(app.exception)
+        self.assertEqual(app.selectbox(key="admin_nav_mobile").value,"📦 Phân bổ")
+        app.button(key="mobile_open_pending").click().run()
+        self.assertFalse(app.exception)
+        self.assertEqual(app.selectbox(key="admin_nav_mobile").value,"👥 Đăng ký & quản lý đội")
