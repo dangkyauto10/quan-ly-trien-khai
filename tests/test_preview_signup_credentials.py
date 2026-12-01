@@ -62,13 +62,15 @@ class SignupCredentialTests(unittest.TestCase):
                   if isinstance(n,ast.FunctionDef)
                   and n.name=="provision_team_password")
         snippet=ast.get_source_segment(source,func)
-        self.assertIn('"Đội trưởng đề nghị / ADMIN nhập hộ"',snippet)
-        self.assertIn('"Hệ thống tự tạo mật khẩu"',snippet)
+        self.assertIn("Đội trưởng đề nghị / ADMIN nhập hộ",snippet)
+        self.assertNotIn('"Hệ thống tự tạo mật khẩu"',snippet)
+        self.assertNotIn("new_password(",snippet)
+        self.assertNotIn("credential_password_method",snippet)
         self.assertIn('custom_password=st.text_input(',snippet)
         self.assertIn('confirm_custom=st.text_input(',snippet)
         self.assertIn('custom_password!=confirm_custom',snippet)
         self.assertIn('validate_custom_password(',snippet)
-        self.assertIn('password=(custom_password if method.startswith("Đội trưởng")',snippet)
+        self.assertIn('password=custom_password',snippet)
         self.assertIn('salt,digest=create_hash(password)',snippet)
 
     def test_registration_batch_is_atomic_and_never_contains_plaintext(self):

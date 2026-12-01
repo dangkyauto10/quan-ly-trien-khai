@@ -63,7 +63,7 @@ from preview_team_access import resolve_login_username, friendly_account_name, p
 from preview_team_access import normalized_name
 from preview_credential_accounts import (
     team_accounts, visible_credential_state, next_account_id,
-    new_password, create_hash, validate_custom_password
+    create_hash, validate_custom_password
 )
 from preview_signup_credentials import registration_requests, pending_row
 from preview_team_detach import (
@@ -1281,11 +1281,11 @@ def register(on_behalf=False):
         vehicle = st.selectbox("Phương tiện", ["Xe máy", "Xe tải", "Xe bán tải", "Khác"])
         if not on_behalf:
             st.markdown("#### 🔐 Tự đặt mật khẩu đăng nhập")
-            st.caption("V tự chọn mật khẩu dễ nhớ, **từ 6 ký tự có chữ và số**, "
-                       "ví dụ một cụm từ riêng có số (không dùng ví dụ chung). "
-                       "Không dùng họ tên, số điện thoại, ngày sinh hay "
-                       "mật khẩu Zalo. Chỉ lưu mã băm; "
-                       "ADMIN duyệt xong mới đăng nhập được.")
+            st.caption("**Tự chọn mật khẩu từ 6 ký tự, có chữ và số.** "
+                       "Không bắt buộc chữ hoa hoặc ký tự đặc biệt. "
+                       "Nên dùng từ 8 ký tự, không dùng họ tên, số điện thoại, "
+                       "ngày sinh, chuỗi dễ đoán hoặc mật khẩu Zalo. "
+                       "ADMIN duyệt xong mới đăng nhập được; quên mật khẩu thì nhờ ADMIN đặt lại.")
             desired_password=st.text_input(
                 "Mật khẩu tự chọn *",type="password",max_chars=128)
             confirm_password=st.text_input(
@@ -2348,21 +2348,18 @@ def provision_team_password():
         else:
             st.info("Đội trưởng chưa có tài khoản. Có thể cấp mới.")
         action="ĐẶT LẠI MẬT KHẨU" if current=="active" else "CẤP MẬT KHẨU"
-        method=st.radio(
-            "Cách chọn mật khẩu",
-            ["Đội trưởng đề nghị / ADMIN nhập hộ","Hệ thống tự tạo mật khẩu"],
-            horizontal=False,key="credential_password_method")
+        st.caption("Đội trưởng đề nghị / ADMIN nhập hộ. "
+                   "Không thể xem lại mật khẩu cũ vì chỉ lưu mã băm.")
         # Submit both fields as one Streamlit form to avoid stale widget values.
         with st.form("credential_provision_form"):
-            if method.startswith("Đội trưởng"):
-                st.caption("Chọn mật khẩu dễ nhớ, từ 6 ký tự; "
-                           "có chữ và số. Gửi riêng cho người nhận.")
-                custom_password=st.text_input(
-                    "Mật khẩu theo đề nghị *",type="password",
-                    max_chars=128,key="credential_custom_password")
-                confirm_custom=st.text_input(
-                    "Nhập lại mật khẩu *",type="password",
-                    max_chars=128,key="credential_custom_confirm")
+            st.caption("Từ 6 ký tự, có chữ và số; không bắt buộc chữ hoa "
+                       "hay ký tự đặc biệt. Khuyến khích từ 8 ký tự.")
+            custom_password=st.text_input(
+                "Mật khẩu theo đề nghị *",type="password",
+                max_chars=128,key="credential_custom_password")
+            confirm_custom=st.text_input(
+                "Nhập lại mật khẩu *",type="password",
+                max_chars=128,key="credential_custom_confirm")
             approve=st.checkbox(
                 "Tôi xác nhận đúng người nhận và sẽ chỉ gửi mật khẩu "
                 "qua tin nhắn riêng, không đăng vào nhóm.",
@@ -2374,17 +2371,16 @@ def provision_team_password():
         if not approve:
             st.error("Vui lòng xác nhận đúng người nhận mật khẩu.")
             return
-        if method.startswith("Đội trưởng"):
-            if custom_password!=confirm_custom:
-                st.error("Hai lần nhập mật khẩu chưa giống nhau. "
-                         "Chưa cấp/đặt lại mật khẩu.")
-                return
-            message=validate_custom_password(
-                custom_password,team.get("Tên đội/đội trưởng",""),
-                team.get("SĐT đội trưởng",""))
-            if message:
-                st.error(message)
-                return
+        if custom_password!=confirm_custom:
+            st.error("Hai lần nhập mật khẩu chưa giống nhau. "
+                     "Chưa cấp/đặt lại mật khẩu.")
+            return
+        message=validate_custom_password(
+            custom_password,team.get("Tên đội/đội trưởng",""),
+            team.get("SĐT đội trưởng",""))
+        if message:
+            st.error(message)
+            return
         try:
             # Strict live recheck before writing: sheet and team can change
             # while the ADMIN form is open.
@@ -2406,8 +2402,7 @@ def provision_team_password():
                 live[0],fresh,st.secrets.get("accounts",{}))
             if kind!=current or kind in ("conflict","legacy"):
                 fail("Tình trạng tài khoản thay đổi; hãy mở lại.")
-            password=(custom_password if method.startswith("Đội trưởng")
-                      else new_password())
+            password=custom_password
             salt,digest=create_hash(password)
             admin=str(a["username"])
             when=now()

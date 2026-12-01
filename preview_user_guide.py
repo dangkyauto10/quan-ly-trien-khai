@@ -122,7 +122,8 @@ def render_guide():
                      "chọn các xã/đơn vị thuộc **khu vực đã hợp đồng**, "
                      "hoặc ghi địa bàn bổ sung; chọn **Chuyên môn / Nhiệm vụ** "
                      "và **Phương tiện**. Tiếp đó nhập **mật khẩu tự chọn** "
-                     "(ít nhất 10 ký tự có chữ và số) và **nhập lại để xác nhận**. "
+                     "(từ 6 ký tự có chữ và số, không bắt buộc chữ hoa hay "
+                     "ký tự đặc biệt; nên từ 8 ký tự) và **nhập lại để xác nhận**. "
                      "Không dùng mật khẩu Zalo, ngày sinh hoặc số điện thoại.")
         with st.expander("Bước 3 • Gửi và chờ duyệt", expanded=True):
             st.write("Bấm **GỬI ĐĂNG KÝ** một lần; chờ thông báo "
@@ -267,8 +268,10 @@ def render_guide():
                      "điểm chưa thực hiện qua các mục tương ứng. Với hồ sơ cũ hoặc do "
                      "ADMIN đăng ký hộ chưa có mật khẩu, dùng mục "
                      "**🔐 CẤP / ĐẶT LẠI MẬT KHẨU ĐỘI TRƯỞNG**, "
-                     "chọn **Đội trưởng đề nghị / ADMIN nhập hộ** "
-                     "hoặc **Hệ thống tự tạo**. "
+                     "nhập mật khẩu mới theo đề nghị của đội trưởng, nhập lại "
+                     "để xác nhận, kiểm tra đúng người rồi bấm cấp/đặt lại. "
+                     "Không tự tạo mật khẩu. Mật khẩu cũ chỉ lưu mã băm nên "
+                     "không xem lại được; khi đặt lại, mật khẩu cũ mất hiệu lực. "
                      "Chỉ ADMIN và LÃNH ĐẠO được xem báo cáo tổng hợp.")
         st.info("Đội trưởng không xem báo cáo tiến độ tổng hợp của các đội khác.")
 
