@@ -5,12 +5,12 @@ import pandas as pd
 from preview_leadership import display_amount
 
 CARDS=(
-    ("sites","Điểm dự án","#173a73"),
-    ("sites_allocated","Đã phân bổ hàng","#2878c8"),
-    ("sites_delivered","VC giao tận xã đủ","#09857e"),
-    ("sites_installed","LĐ đã lắp đủ","#238343"),
-    ("sites_vc_hub_done","VC bàn giao tập kết đủ","#b96b14"),
-    ("sites_at_hub","KTV nhận tập kết đủ","#6355b4"),
+    ("sites","Điểm dự án","#5b3924"),
+    ("sites_allocated","Đã phân bổ hàng","#ad791c"),
+    ("sites_delivered","VC giao tận xã đủ","#b66b25"),
+    ("sites_installed","LĐ đã lắp đủ","#8b492c"),
+    ("sites_vc_hub_done","VC bàn giao tập kết đủ","#bc531f"),
+    ("sites_at_hub","KTV nhận tập kết đủ","#775338"),
 )
 PREDICATES={
     "sites":lambda p:True,
@@ -73,22 +73,22 @@ def ring_html(metrics):
 CSS="""<style>
 .st-key-admin_progress_kpis [data-testid="stButton"] button {
     width:100%; min-height:80px!important; padding:10px!important;
-    background:#f3f7fb; border:1px solid #d5e3ef; border-radius:9px;
-    color:#173a73; text-align:left; justify-content:flex-start;
+    background:#faf3e4; border:1px solid #dfcbb0; border-radius:9px;
+    color:#5b3924; text-align:left; justify-content:flex-start;
 }
-.st-key-admin_progress_kpis [data-testid="stButton"] button:hover {background:#e1edff;border-color:#2878c8;}
-.st-key-admin_progress_kpis [data-testid="stButton"] button[kind="primary"] {background:#dbeafe;color:#173a73;border:2px solid #2878c8;}
+.st-key-admin_progress_kpis [data-testid="stButton"] button:hover {background:#f2e2c7;border-color:#ad791c;}
+.st-key-admin_progress_kpis [data-testid="stButton"] button[kind="primary"] {background:#ecd6ac;color:#5b3924;border:2px solid #ad791c;}
 .st-key-admin_progress_kpis [data-testid="stButton"] button p {font-size:12px!important;line-height:1.3!important;text-align:left;}
-.st-key-admin_progress_kpis [data-testid="stButton"] button strong {font-size:27px;line-height:1.15;color:#173a73;}
-.tdv-ring-panel{padding:10px 12px 12px;background:#f3f7fb;border:1px solid #d5e3ef;border-radius:9px;color:#173a73;}
-.tdv-ring-heading{font-size:13px;letter-spacing:.025em;font-weight:800;padding-bottom:8px;border-bottom:1px solid #d9e5f1;}
+.st-key-admin_progress_kpis [data-testid="stButton"] button strong {font-size:27px;line-height:1.15;color:#5b3924;}
+.tdv-ring-panel{padding:10px 12px 12px;background:#faf3e4;border:1px solid #dfcbb0;border-radius:9px;color:#5b3924;}
+.tdv-ring-heading{font-size:13px;letter-spacing:.025em;font-weight:800;padding-bottom:8px;border-bottom:1px solid #e5d5ba;}
 .tdv-ring-grid{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px;padding-top:8px;}
 .tdv-ring-cell{text-align:center;min-width:0;display:flex;flex-direction:column;align-items:center;gap:5px;}
 .tdv-ring-label{font-size:12px;line-height:1.25;min-height:30px;display:flex;align-items:center;justify-content:center;font-weight:650;}
-.tdv-ring{width:min(112px,100%);aspect-ratio:1;border-radius:50%;background:conic-gradient(var(--c) var(--p),#dce5ee 0);display:grid;place-items:center;}
-.tdv-ring-inner{width:76%;height:76%;border-radius:50%;background:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;}
-.tdv-ring-inner b{font-size:20px;line-height:1.05;color:#173a73;}
-.tdv-ring-inner span,.tdv-ring-remaining{font-size:11px;line-height:1.2;color:#475569;}
+.tdv-ring{width:min(112px,100%);aspect-ratio:1;border-radius:50%;background:conic-gradient(var(--c) var(--p),#e5d9c5 0);display:grid;place-items:center;}
+.tdv-ring-inner{width:76%;height:76%;border-radius:50%;background:#fffdf8;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;}
+.tdv-ring-inner b{font-size:20px;line-height:1.05;color:#5b3924;}
+.tdv-ring-inner span,.tdv-ring-remaining{font-size:11px;line-height:1.2;color:#70563e;}
 @media(max-width:850px){.tdv-ring-grid{grid-template-columns:repeat(3,minmax(0,1fr));}.tdv-ring{width:min(94px,100%);}.tdv-ring-inner b{font-size:17px;}}
 @media(max-width:480px){.tdv-ring-grid{grid-template-columns:repeat(2,minmax(0,1fr));}}
 </style>"""
