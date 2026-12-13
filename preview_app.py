@@ -60,7 +60,8 @@ from preview_leader_access import (
     make_leader_session, verify_leader_session
 )
 from preview_checkin_leader_addon import (
-    authenticate_leader_account, sync_checkin_to_danh_sach_diem
+    authenticate_leader_account, is_leader_account_active,
+    render_leader_accounts_admin, sync_checkin_to_danh_sach_diem
 )
 from preview_team_access import resolve_login_username, friendly_account_name, project_login_choices
 from preview_team_access import normalized_name
@@ -947,11 +948,6 @@ def leadership_login():
         st.rerun()
 
     configured_password = st.secrets.get("leader_view_password", "")
-    has_multi = isinstance(st.secrets.get("leader_accounts", {}), dict) and bool(st.secrets.get("leader_accounts", {}))
-    if (not isinstance(configured_password, str) or not configured_password) and not has_multi:
-        st.info('ADMIN cấu hình [leader_accounts] hoặc leader_view_password trong Secrets.')
-        return
-
     with st.form("leader_password_only",clear_on_submit=True):
         leader_username = st.text_input("Tên đăng nhập Lãnh đạo (để trống nếu dùng mật khẩu chung)")
         password = st.text_input("Mật khẩu Lãnh đạo",type="password")
@@ -960,7 +956,7 @@ def leadership_login():
     if not submitted:
         return
     if leader_username.strip():
-        session = authenticate_leader_account(leader_username, password)
+        session = authenticate_leader_account(leader_username, password, spreadsheet=client()[0])
         if not session:
             st.error("Tên đăng nhập hoặc mật khẩu Lãnh đạo không đúng.")
             return
@@ -1120,8 +1116,7 @@ def auth():
         st.session_state.pop("auth",None)
         return None
     if a.get("role") == "LANH_DAO" and a.get("read_only"):
-        entry = (st.secrets.get("leader_accounts", {}) or {}).get(a.get("username"))
-        if isinstance(entry, dict) and entry.get("active", True):
+        if is_leader_account_active(a.get("username"), spreadsheet=client()[0]):
             return a
         st.session_state.pop("auth",None)
         return None
@@ -2921,6 +2916,10 @@ def teams_and_approval():
             except ValueError as exc:
                 st.error("Liên kết hoặc đội chưa hợp lệ: "+str(exc))
     provision_team_password()
+    render_leader_accounts_admin(
+        client()[0], read_sheet("DANH_SACH_DU_AN"),
+        (auth() or {}).get("username", "admin"), now, audit
+    )
     supplemental_site_assignment_admin()
     team_reassignment_admin()
     st.caption("Chỉ quản lý đội trưởng. Thành viên của đội do đội trưởng tự quản lý.")
@@ -4100,7 +4099,7 @@ def report():
                             client()[0], chosen[0], chosen[1], lat, lon, rid
                         )
                     except Exception as sync_exc:
-                        st.warning("Báo cáo đã lưu nhưng chưa đồng bộ địa điểm vào DANH_SACH_DIEM: " + f"{type(sync_exc).__name__}: {sync_exc}")
+                        st.warning("Báo cáo đã lưu nhưng chưa đồng bộ địa điểm vào DANH_SACH_DIEM: " + type(sync_exc).__name__)
                 read_sheet.clear()
                 st.session_state.pop("_report_attempt_pending",None)
                 if combined:
