@@ -4100,7 +4100,7 @@ def report():
                             client()[0], chosen[0], chosen[1], lat, lon, rid
                         )
                     except Exception as sync_exc:
-                        st.warning("Báo cáo đã lưu nhưng chưa đồng bộ địa điểm vào DANH_SACH_DIEM: " + type(sync_exc).__name__)
+                        st.warning("Báo cáo đã lưu nhưng chưa đồng bộ địa điểm vào DANH_SACH_DIEM: " + f"{type(sync_exc).__name__}: {sync_exc}")
                 read_sheet.clear()
                 st.session_state.pop("_report_attempt_pending",None)
                 if combined:
