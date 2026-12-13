@@ -1,10 +1,8 @@
 import hashlib
 import hmac
 import json
-import os
 import urllib.parse
 import urllib.request
-import streamlit as st
 
 
 def _pbkdf2_hex(password: str, salt_hex: str, iterations: int = 390000) -> str:
@@ -17,6 +15,7 @@ def _pbkdf2_hex(password: str, salt_hex: str, iterations: int = 390000) -> str:
 
 
 def make_leader_secret_entry(password: str, role: str = "LANH_DAO", projects=None, active: bool = True) -> dict:
+    import os
     salt = os.urandom(16).hex()
     digest = _pbkdf2_hex(password, salt)
     return {
@@ -29,7 +28,14 @@ def make_leader_secret_entry(password: str, role: str = "LANH_DAO", projects=Non
 
 
 def authenticate_leader_account(username: str, password: str, secrets_obj=None):
-    src = secrets_obj if secrets_obj is not None else st.secrets
+    if secrets_obj is None:
+        try:
+            import streamlit as st
+            src = st.secrets
+        except Exception:
+            src = {}
+    else:
+        src = secrets_obj
     accounts = src.get("leader_accounts", {})
     clean_user = str(username or "").strip().lower()
     if not clean_user or not password or not isinstance(accounts, dict):
@@ -57,7 +63,7 @@ def authenticate_leader_account(username: str, password: str, secrets_obj=None):
     }
 
 
-def reverse_geocode_address(lat, lon, timeout: float = 2.5) -> str:
+def reverse_geocode_address(lat, lon, timeout: float = 2.5, fetcher=None) -> str:
     try:
         q = urllib.parse.urlencode({
             "lat": str(lat),
@@ -65,18 +71,20 @@ def reverse_geocode_address(lat, lon, timeout: float = 2.5) -> str:
             "format": "jsonv2",
             "accept-language": "vi",
         })
-        req = urllib.request.Request(
-            f"https://nominatim.openstreetmap.org/reverse?{q}",
-            headers={"User-Agent": "TDV-QuanLyDuAn-CheckIn/1.0"},
-        )
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
-            data = json.loads(resp.read().decode("utf-8"))
+        url = f"https://nominatim.openstreetmap.org/reverse?{q}"
+        if fetcher is not None:
+            raw = fetcher(url, timeout)
+        else:
+            req = urllib.request.Request(url, headers={"User-Agent": "TDV-QuanLyDuAn-CheckIn/1.0"})
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
+                raw = resp.read().decode("utf-8")
+        data = json.loads(raw)
         return str(data.get("display_name") or "").strip()[:240]
     except Exception:
         return ""
 
 
-def gspread_col(col_1_based: int) -> str:
+def _gspread_col(col_1_based: int) -> str:
     result = ""
     while col_1_based > 0:
         col_1_based, rem = divmod(col_1_based - 1, 26)
@@ -93,61 +101,69 @@ def sync_checkin_to_danh_sach_diem(
     report_id: str,
     overwrite_existing: bool = False,
     auto_address: bool = True,
-):
+    fetcher=None,
+) -> dict:
     if lat is None or lon is None:
         return {"updated": False, "reason": "no_gps"}
+
     maps_link = f"https://www.google.com/maps?q={lat},{lon}"
-    address = reverse_geocode_address(lat, lon) if auto_address else ""
+    address = reverse_geocode_address(lat, lon, fetcher=fetcher) if auto_address else ""
 
     ws = spreadsheet.worksheet("DANH_SACH_DIEM")
     values = ws.get_all_values()
-    if len(values) < 2:
+    if not values or len(values) < 2:
         return {"updated": False, "reason": "empty_sheet"}
-    headers = values[0]
-    col_map = {str(h).strip(): idx + 1 for idx, h in enumerate(headers)}
-    c_pid = col_map.get("Mã điểm")
-    c_proj = col_map.get("Mã dự án")
-    c_addr = col_map.get("Địa chỉ chi tiết")
-    c_lat = col_map.get("Vĩ độ")
-    c_lng = col_map.get("Kinh độ")
-    c_maps = col_map.get("Link Google Maps")
-    c_note = col_map.get("Ghi chú")
-    if not (c_pid and c_proj and c_lat and c_lng and c_maps):
-        return {"updated": False, "reason": "missing_columns"}
+
+    headers = [str(h or "").strip() for h in values[0]]
+    col_map = {h: idx for idx, h in enumerate(headers) if h}
+    required_cols = ["Mã điểm", "Mã dự án", "Vĩ độ", "Kinh độ", "Link Google Maps"]
+    for req_col in required_cols:
+        if req_col not in col_map:
+            return {"updated": False, "reason": f"missing_column:{req_col}"}
+
+    target_point = str(point_id or "").strip()
+    target_project = str(project_id or "").strip()
 
     for row_idx, row in enumerate(values[1:], start=2):
-        r_pid = row[c_pid - 1].strip() if len(row) >= c_pid else ""
-        r_proj = row[c_proj - 1].strip() if len(row) >= c_proj else ""
-        if r_pid == str(point_id).strip() and r_proj == str(project_id).strip():
-            updates = []
+        padded = list(row) + [""] * max(0, len(headers) - len(row))
+        cur_point = str(padded[col_map["Mã điểm"]]).strip()
+        cur_project = str(padded[col_map["Mã dự án"]]).strip()
+        if cur_point != target_point or cur_project != target_project:
+            continue
 
-            def _cell_val(col):
-                return row[col - 1].strip() if len(row) >= col else ""
+        updates = []
 
-            if c_addr and address and (overwrite_existing or not _cell_val(c_addr)):
-                updates.append((row_idx, c_addr, address))
-            if overwrite_existing or not _cell_val(c_lat):
-                updates.append((row_idx, c_lat, str(lat)))
-            if overwrite_existing or not _cell_val(c_lng):
-                updates.append((row_idx, c_lng, str(lon)))
-            if overwrite_existing or not _cell_val(c_maps):
-                updates.append((row_idx, c_maps, maps_link))
+        def _queue_if_needed(col_name: str, new_val: str, force: bool = False):
+            if col_name not in col_map or not new_val:
+                return
+            c_idx = col_map[col_name]
+            cur_val = str(padded[c_idx]).strip()
+            if force or overwrite_existing or not cur_val:
+                a1 = f"{_gspread_col(c_idx + 1)}{row_idx}"
+                updates.append({"range": a1, "values": [[new_val]]})
 
-            if updates:
-                spreadsheet.values_batch_update({
-                    "valueInputOption": "USER_ENTERED",
-                    "data": [
-                        {
-                            "range": f"DANH_SACH_DIEM!{gspread_col(col)}{r}:{gspread_col(col)}{r}",
-                            "values": [[val]],
-                        }
-                        for r, col, val in updates
-                    ],
-                })
-            if c_note:
-                cur_note = _cell_val(c_note)
-                tag = f"GPS {report_id}"
-                if tag not in cur_note:
-                    ws.update_cell(row_idx, c_note, f"{cur_note} ; {tag}".strip(" ;"))
-            return {"updated": True, "row": r_idx, "maps_link": maps_link, "address": address}
+        _queue_if_needed("Địa chỉ chi tiết", address)
+        _queue_if_needed("Vĩ độ", str(lat))
+        _queue_if_needed("Kinh độ", str(lon))
+        _queue_if_needed("Link Google Maps", maps_link)
+
+        if "Ghi chú" in col_map:
+            note_idx = col_map["Ghi chú"]
+            cur_note = str(padded[note_idx]).strip()
+            tag = f"GPS {report_id}"
+            if tag not in cur_note:
+                new_note = f"{cur_note} ; {tag}".strip(" ;")
+                a1 = f"{_gspread_col(note_idx + 1)}{row_idx}"
+                updates.append({"range": a1, "values": [[new_note]]})
+
+        if updates:
+            ws.batch_update(updates, value_input_option="RAW")
+
+        return {
+            "updated": bool(updates),
+            "row": row_idx,
+            "maps_link": maps_link,
+            "address": address,
+        }
+
     return {"updated": False, "reason": "point_not_found"}
