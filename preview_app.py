@@ -59,6 +59,9 @@ from preview_leader_access import (
     LEADER_SESSION_USERNAME, check_leader_password,
     make_leader_session, verify_leader_session
 )
+from preview_checkin_leader_addon import (
+    authenticate_leader_account, sync_checkin_to_danh_sach_diem
+)
 from preview_team_access import resolve_login_username, friendly_account_name, project_login_choices
 from preview_team_access import normalized_name
 from preview_credential_accounts import (
@@ -936,33 +939,37 @@ def valid_login(username, pin):
     return None
 
 def leadership_login():
-    """Simple password-only entry for the read-only leadership dashboard."""
+    """Support multi-account leader_accounts in Secrets and legacy leader_view_password."""
     st.subheader("📊 LÃNH ĐẠO – XEM BÁO CÁO")
-    st.caption("ADMIN đặt một mật khẩu riêng trong Secrets. "
-               "Nhập mật khẩu đó để xem số liệu và biểu đồ.")
+    st.caption("Nhập tài khoản Lãnh đạo riêng (nếu được cấp) hoặc để trống tên để dùng mật khẩu chung.")
     if st.button("← Trở về trang chính",key="leader_login_back"):
         st.session_state["leader_login_open"] = False
         st.rerun()
 
     configured_password = st.secrets.get("leader_view_password", "")
-    if not isinstance(configured_password, str) or not configured_password:
-        st.info('ADMIN thêm một dòng trong Secrets: '
-                'leader_view_password = "mật khẩu tự đặt". '
-                'Không dùng mật khẩu ADMIN.')
+    has_multi = isinstance(st.secrets.get("leader_accounts", {}), dict) and bool(st.secrets.get("leader_accounts", {}))
+    if (not isinstance(configured_password, str) or not configured_password) and not has_multi:
+        st.info('ADMIN cấu hình [leader_accounts] hoặc leader_view_password trong Secrets.')
         return
 
     with st.form("leader_password_only",clear_on_submit=True):
+        leader_username = st.text_input("Tên đăng nhập Lãnh đạo (để trống nếu dùng mật khẩu chung)")
         password = st.text_input("Mật khẩu Lãnh đạo",type="password")
         submitted = st.form_submit_button(
             "🔓 XEM BÁO CÁO",use_container_width=True)
     if not submitted:
         return
-    if not check_leader_password(password, configured_password):
-        st.error("Mật khẩu Lãnh đạo không đúng.")
-        return
-
-    # Keep only a password fingerprint in the session, never the password.
-    st.session_state["auth"] = make_leader_session(configured_password)
+    if leader_username.strip():
+        session = authenticate_leader_account(leader_username, password)
+        if not session:
+            st.error("Tên đăng nhập hoặc mật khẩu Lãnh đạo không đúng.")
+            return
+        st.session_state["auth"] = session
+    else:
+        if not isinstance(configured_password, str) or not configured_password or not check_leader_password(password, configured_password):
+            st.error("Mật khẩu Lãnh đạo không đúng.")
+            return
+        st.session_state["auth"] = make_leader_session(configured_password)
     st.session_state["leader_login_open"] = False
     st.session_state["_remember_action"] = "remove"
     st.rerun()
@@ -1109,6 +1116,12 @@ def auth():
     if a.get("username") == LEADER_SESSION_USERNAME:
         if verify_leader_session(
                 a,st.secrets.get("leader_view_password","")):
+            return a
+        st.session_state.pop("auth",None)
+        return None
+    if a.get("role") == "LANH_DAO" and a.get("read_only"):
+        entry = (st.secrets.get("leader_accounts", {}) or {}).get(a.get("username"))
+        if isinstance(entry, dict) and entry.get("active", True):
             return a
         st.session_state.pop("auth",None)
         return None
@@ -4081,6 +4094,13 @@ def report():
                         p.get("Tên xã/phường/đơn vị",chosen[1]),prior_ids)
                 phase="ghi đồng bộ Google Sheets"
                 client()[0].batch_update({"requests":requests})
+                if require_gps and lat is not None and lon is not None:
+                    try:
+                        sync_checkin_to_danh_sach_diem(
+                            client()[0], chosen[0], chosen[1], lat, lon, rid
+                        )
+                    except Exception as sync_exc:
+                        st.warning("Báo cáo đã lưu nhưng chưa đồng bộ địa điểm vào DANH_SACH_DIEM: " + type(sync_exc).__name__)
                 read_sheet.clear()
                 st.session_state.pop("_report_attempt_pending",None)
                 if combined:
@@ -4143,6 +4163,10 @@ def dashboard():
     st.subheader("📊 Báo cáo tiến độ")
     projects=read_sheet("DANH_SACH_DU_AN")
     ids=[p["Mã dự án"] for p in projects if p.get("Mã dự án")]
+    cur_auth = auth() or {}
+    allowed_projects = cur_auth.get("projects")
+    if cur_auth.get("role") == "LANH_DAO" and isinstance(allowed_projects, list) and "*" not in allowed_projects:
+        ids = [pid for pid in ids if pid in allowed_projects]
     if not ids:
         st.info("Chưa có dự án để báo cáo.")
         return
