@@ -7,10 +7,10 @@ from preview_leadership import display_amount
 CARDS=(
     ("sites","Điểm dự án","#5b3924"),
     ("sites_allocated","Đã phân bổ hàng","#ad791c"),
-    ("sites_delivered","VC giao tận xã đủ","#b66b25"),
-    ("sites_installed","LĐ đã lắp đủ","#8b492c"),
-    ("sites_vc_hub_done","VC bàn giao tập kết đủ","#bc531f"),
-    ("sites_at_hub","KTV nhận tập kết đủ","#775338"),
+    ("sites_delivered","Vận chuyển giao tận xã đủ","#b66b25"),
+    ("sites_installed","Đã lắp đặt xong","#8b492c"),
+    ("sites_vc_hub_done","Vận chuyển bàn giao tập kết đủ","#bc531f"),
+    ("sites_at_hub","Kỹ thuật viên nhận tập kết đủ","#775338"),
 )
 PREDICATES={
     "sites":lambda p:True,
@@ -32,24 +32,24 @@ def point_table(rows,key):
     return [{
         "Địa điểm":p["name"],"Mã điểm":p["point_id"],
         "Trạng thái":p["status"],"SKU phân bổ":p["sku_count"],
-        "VC đủ SKU":f'{p["vc_done"]}/{p["sku_count"]}',
-        "LĐ đủ SKU":f'{p["ld_done"]}/{p["sku_count"]}',
-        "VC giao tập kết":"Đủ" if p["vc_hub_full"] else "Chưa đủ",
-        "KTV nhận tập kết":"Đủ" if p["hub_received_full"] else "Chưa đủ",
-        "Đội VC":", ".join(p["vc_teams"]),
-        "Đội KTV":", ".join(p["ld_teams"]),
+        "Vận chuyển đủ SKU":f'{p["vc_done"]}/{p["sku_count"]}',
+        "Lắp đặt đủ SKU":f'{p["ld_done"]}/{p["sku_count"]}',
+        "Vận chuyển giao tập kết":"Đủ" if p["vc_hub_full"] else "Chưa đủ",
+        "Kỹ thuật viên nhận tập kết":"Đủ" if p["hub_received_full"] else "Chưa đủ",
+        "Đội vận chuyển":", ".join(p["vc_teams"]),
+        "Đội kỹ thuật viên":", ".join(p["ld_teams"]),
         "Dự án":p["project"],
     } for p in rows]
 
 def sku_table(point):
     return [{
-        "SKU":s["sku"],"SL phân bổ":display_amount(s["planned"]),
-        "VC giao tận xã":display_amount(s["delivered"]),
-        "VC giao tập kết":display_amount(s["vc_hub"]),
-        "KTV nhận tập kết":display_amount(s["hub"]),
-        "SL đã lắp":display_amount(s["installed"]),
-        "Đội VC":", ".join(s["vc_team_names"]),
-        "Đội KTV":", ".join(s["ld_team_names"]),
+        "SKU":s["sku"],"Số lượng phân bổ":display_amount(s["planned"]),
+        "Vận chuyển giao tận xã":display_amount(s["delivered"]),
+        "Vận chuyển giao tập kết":display_amount(s["vc_hub"]),
+        "Kỹ thuật viên nhận tập kết":display_amount(s["hub"]),
+        "Số lượng đã lắp đặt":display_amount(s["installed"]),
+        "Đội vận chuyển":", ".join(s["vc_team_names"]),
+        "Đội kỹ thuật viên":", ".join(s["ld_team_names"]),
     } for s in point["skus"]]
 
 def ring_html(metrics):
