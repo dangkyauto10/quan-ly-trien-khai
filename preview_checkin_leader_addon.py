@@ -58,12 +58,44 @@ def _parse_projects_field(raw_val) -> list:
     return cleaned or ["*"]
 
 
+def _cached_leader_values(spreadsheet_id: str, _spreadsheet) -> list:
+    import time
+    try:
+        import streamlit as st
+        cache = st.session_state.get("_leader_rows_cache")
+        now_ts = time.time()
+        if (
+            isinstance(cache, dict)
+            and cache.get("sid") == spreadsheet_id
+            and (now_ts - float(cache.get("ts", 0))) < 45.0
+        ):
+            return cache.get("values", [])
+        ws = _spreadsheet.worksheet(LEADER_SHEET_NAME)
+        vals = ws.get_all_values()
+        st.session_state["_leader_rows_cache"] = {"sid": spreadsheet_id, "ts": now_ts, "values": vals}
+        return vals
+    except Exception:
+        try:
+            ws = _spreadsheet.worksheet(LEADER_SHEET_NAME)
+            return ws.get_all_values()
+        except Exception:
+            return []
+
+
+def _clear_leader_cache():
+    try:
+        import streamlit as st
+        st.session_state.pop("_leader_rows_cache", None)
+    except Exception:
+        pass
+
+
 def _read_leader_sheet_rows(spreadsheet) -> list:
     if spreadsheet is None:
         return []
     try:
-        ws = spreadsheet.worksheet(LEADER_SHEET_NAME)
-        values = ws.get_all_values()
+        sid = str(getattr(spreadsheet, "id", "") or "default")
+        values = _cached_leader_values(sid, spreadsheet)
     except Exception:
         return []
     if not values or len(values) < 2:
@@ -274,6 +306,7 @@ def render_leader_accounts_admin(spreadsheet, project_rows: list, current_admin:
                     else:
                         ws.append_row(row_values, value_input_option="RAW")
                         action_label = "Cấp mới tài khoản"
+                    _clear_leader_cache()
                     if audit_fn:
                         audit_fn(current_admin, "QUẢN LÝ TÀI KHOẢN LÃNH ĐẠO", LEADER_SHEET_NAME, clean_user, "OK", f"{action_label}: {projects_str}")
                     st.success(f"Đã {action_label.lower()} **{clean_user}** (Phạm vi: `{projects_str}`).")
@@ -317,6 +350,7 @@ def render_leader_accounts_admin(spreadsheet, project_rows: list, current_admin:
                                 [[when, str(current_admin), f"Đổi trạng thái -> {next_status}"]],
                                 value_input_option="RAW",
                             )
+                            _clear_leader_cache()
                             if audit_fn:
                                 audit_fn(current_admin, "KHÓA/MỞ TÀI KHOẢN LÃNH ĐẠO", LEADER_SHEET_NAME, target_user, "OK", next_status)
                             st.success(f"Đã chuyển **{target_user}** sang trạng thái `{next_status}`.")
