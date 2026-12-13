@@ -3730,93 +3730,39 @@ def report():
             del st.query_params["tdv_site_pick"]
             st.session_state[search_key]=""
 
-        chosen=st.session_state[selected_key]
-        st.caption("Đang chọn: "+site_option(chosen))
-        picker_options=[
-            {"key":[str(k[0]),str(k[1])],"label":site_option(k)}
-            for k in available
-        ]
-        picker_json=json.dumps(
-            picker_options,ensure_ascii=False,separators=(",",":")
-        ).replace("</","<\\/")
-        picker_html="""<!doctype html><html><head><meta name="viewport"
-            content="width=device-width,initial-scale=1">
-            <style>
-            *{box-sizing:border-box}
-            body{margin:0;font-family:Arial,sans-serif;color:#202124}
-            input{width:100%;height:48px;padding:0 14px;border:1px solid #9aa0a6;
-              border-radius:10px;font-size:17px;background:#fff;color:#202124}
-            input:focus{outline:2px solid #1a73e8;border-color:#1a73e8}
-            #hint{font-size:13px;color:#5f6368;margin:8px 2px}
-            #items{display:none;max-height:230px;overflow-y:auto;border:1px solid #dadce0;
-              border-radius:10px;background:#fff;-webkit-overflow-scrolling:touch}
-            .item{display:block;width:100%;text-align:left;border:0;
-              border-bottom:1px solid #eee;background:#fff;padding:13px 12px;
-              font-size:15px;line-height:1.35;color:#202124;cursor:pointer}
-            .item:last-child{border-bottom:0}
-            .item:active{background:#e8f0fe}
-            .empty{padding:14px;color:#5f6368;font-size:14px}
-            </style></head><body>
-            <input id="q" type="search" inputmode="search" autocomplete="off"
-              autocapitalize="off" spellcheck="false"
-              placeholder="Gõ tên đơn vị hoặc mã điểm">
-            <div id="hint">Các điểm đã phân bổ · gõ để lọc ngay</div>
-            <div id="items" role="listbox"></div>
-            <script>
-            const options=__OPTIONS__;
-            const normalize=s=>String(s||"").toLocaleLowerCase()
-              .normalize("NFD").replace(/[\\u0300-\\u036f]/g,"")
-              .replace(/đ/g,"d").trim();
-            function distance(a,b){
-              if(a===b)return 0;if(!a.length)return b.length;if(!b.length)return a.length;
-              let prev=Array.from({length:b.length+1},(_,i)=>i);
-              for(let i=1;i<=a.length;i++){
-                const row=[i];
-                for(let j=1;j<=b.length;j++)row[j]=Math.min(
-                  row[j-1]+1,prev[j]+1,prev[j-1]+(a[i-1]===b[j-1]?0:1));
-                prev=row;
-              }
-              return prev[b.length];
-            }
-            function rank(item,q){
-              const label=normalize(item.label);
-              if(!q)return [0,0];
-              const at=label.indexOf(q);
-              if(at>=0)return [0,at];
-              const words=label.split(/\\s+/);
-              return [1,Math.min(...words.map(w=>distance(q,w)/Math.max(q.length,w.length,1)))];
-            }
-            function render(open){
-              const q=normalize(document.getElementById("q").value);
-              const sorted=options.slice().sort((a,b)=>{
-                const x=rank(a,q),y=rank(b,q);
-                return x[0]-y[0]||x[1]-y[1]||a.label.localeCompare(b.label,"vi");
-              });
-              const list=document.getElementById("items");
-              list.replaceChildren();
-              document.getElementById("items").style.display=open?"block":"none";
-              document.getElementById("hint").textContent=!open
-                ?"Chạm để tìm trong các điểm đã phân bổ"
-                :q
-                  ?("Gợi ý sát nhất · "+Math.min(sorted.length,8)+"/"+sorted.length+" điểm")
-                  :"8 điểm được phân bổ · gõ để tìm nhanh";
-              for(const item of sorted.slice(0,8)){
-                const button=document.createElement("button");
-                button.className="item";button.type="button";
-                button.setAttribute("role","option");button.textContent="📍 "+item.label;
-                button.addEventListener("click",()=>{
-                  const url=new URL(window.parent.location.href);
-                  url.searchParams.set("tdv_site_pick",JSON.stringify(item.key));
-                  window.parent.location.assign(url.toString());
-                });
-                list.appendChild(button);
-              }
-            }
-            document.getElementById("q").addEventListener("focus",()=>render(true));
-            document.getElementById("q").addEventListener("input",()=>render(true));
-            render(false);
-            </script></body></html>""".replace("__OPTIONS__",picker_json)
-        components.html(picker_html,height=370,scrolling=False)
+        query_site = st.text_input(
+            "🔎 Tìm nhanh điểm (gõ tên đơn vị hoặc mã điểm)",
+            key=search_key,
+            placeholder="vd: ubnd, an tường, DD-...",
+        )
+        if query_site.strip():
+            def _norm_site_q(s):
+                return "".join(
+                    c for c in unicodedata.normalize("NFD", str(s or "").casefold().replace("đ", "d"))
+                    if unicodedata.category(c) != "Mn"
+                )
+            nq = _norm_site_q(query_site.strip())
+            filtered_available = [
+                k for k in available
+                if nq in _norm_site_q(site_option(k))
+            ]
+        else:
+            filtered_available = list(available)
+
+        if not filtered_available:
+            st.warning("Không tìm thấy điểm nào khớp với từ khóa vừa nhập.")
+            filtered_available = list(available)
+
+        if st.session_state.get(selected_key) not in filtered_available:
+            st.session_state[selected_key] = filtered_available[0]
+
+        chosen = st.selectbox(
+            f"📍 Chọn điểm báo cáo ({len(filtered_available)}/{len(available)} điểm)",
+            filtered_available,
+            format_func=site_option,
+            key=selected_key,
+        )
+        st.caption("Đang chọn: " + site_option(chosen))
         site=next((p for p in read_sheet("DANH_SACH_DIEM")
                    if p.get("Mã dự án")==chosen[0]
                    and p.get("Mã điểm")==chosen[1]),{})
