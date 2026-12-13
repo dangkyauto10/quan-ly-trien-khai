@@ -1,6 +1,7 @@
 import hashlib
 import hmac
 import json
+import unicodedata
 import urllib.parse
 import urllib.request
 
@@ -17,6 +18,11 @@ LEADER_SHEET_HEADERS = [
     "Người cập nhật",
     "Ghi chú",
 ]
+
+
+
+def _norm_leader_key(val: str) -> str:
+    return unicodedata.normalize("NFC", str(val or "").strip()).casefold()
 
 
 def _pbkdf2_hex(password: str, salt_hex: str, iterations: int = 390000) -> str:
@@ -67,7 +73,7 @@ def _read_leader_sheet_rows(spreadsheet) -> list:
     records = []
     for row_idx, row in enumerate(values[1:], start=2):
         padded = list(row) + [""] * max(0, len(headers) - len(row))
-        uname = str(padded[col_map["Tên đăng nhập"]] if "Tên đăng nhập" in col_map else "").strip().lower()
+        uname = unicodedata.normalize("NFC", str(padded[col_map["Tên đăng nhập"]] if "Tên đăng nhập" in col_map else "").strip())
         if not uname:
             continue
         records.append({
@@ -99,12 +105,12 @@ def _ensure_leader_sheet(spreadsheet):
 
 
 def is_leader_account_active(username: str, secrets_obj=None, spreadsheet=None) -> bool:
-    clean_user = str(username or "").strip().lower()
+    clean_user = _norm_leader_key(username)
     if not clean_user:
         return False
     sheet_records = _read_leader_sheet_rows(spreadsheet)
     for rec in sheet_records:
-        if rec["username"] == clean_user:
+        if _norm_leader_key(rec["username"]) == clean_user:
             return rec["status"] == "Hoạt động"
     if secrets_obj is None:
         try:
@@ -119,22 +125,22 @@ def is_leader_account_active(username: str, secrets_obj=None, spreadsheet=None) 
 
 
 def authenticate_leader_account(username: str, password: str, secrets_obj=None, spreadsheet=None):
-    clean_user = str(username or "").strip().lower()
+    clean_user = _norm_leader_key(username)
     if not clean_user or not password:
         return None
 
     # 1. Check sheet-backed TAI_KHOAN_LANH_DAO first
     sheet_records = _read_leader_sheet_rows(spreadsheet)
     for rec in sheet_records:
-        if rec["username"] == clean_user:
+        if _norm_leader_key(rec["username"]) == clean_user:
             if rec["status"] != "Hoạt động" or not rec["salt"] or not rec["hash"]:
                 return None
             actual = _pbkdf2_hex(password, rec["salt"])
             if not hmac.compare_digest(actual, rec["hash"]):
                 return None
             return {
-                "username": clean_user,
-                "display_name": rec["display_name"] or clean_user,
+                "username": rec["username"],
+                "display_name": rec["display_name"] or rec["username"],
                 "role": "LANH_DAO",
                 "projects": _parse_projects_field(rec["projects_raw"]),
                 "read_only": True,
@@ -176,7 +182,6 @@ def authenticate_leader_account(username: str, password: str, secrets_obj=None, 
 
 def render_leader_accounts_admin(spreadsheet, project_rows: list, current_admin: str, now_fn, audit_fn=None):
     import os
-    import re
     import streamlit as st
 
     with st.expander("🏛️ CẤP & QUẢN LÝ TÀI KHOẢN LÃNH ĐẠO (XEM BÁO CÁO)", expanded=False):
@@ -213,8 +218,8 @@ def render_leader_accounts_admin(spreadsheet, project_rows: list, current_admin:
         with st.form("leader_account_provision_form", clear_on_submit=True):
             st.markdown("**➕ Cấp mới hoặc đặt lại mật khẩu tài khoản LÃNH ĐẠO**")
             raw_username = st.text_input(
-                "Tên đăng nhập * (chữ thường, không dấu, không khoảng trắng)",
-                placeholder="vd: lanhdao_880 hoặc giamdoc_a",
+                "Tên đăng nhập / Họ tên Lãnh đạo * (giữ nguyên đúng tên đăng ký)",
+                placeholder="vd: Nguyễn Văn Thắng",
                 max_chars=48,
             )
             display_name = st.text_input(
@@ -233,9 +238,9 @@ def render_leader_accounts_admin(spreadsheet, project_rows: list, current_admin:
             save_btn = st.form_submit_button("💾 LƯU TÀI KHOẢN LÃNH ĐẠO", type="primary", use_container_width=True)
 
         if save_btn:
-            clean_user = re.sub(r"[^a-z0-9._-]", "", str(raw_username or "").strip().lower())
-            if not clean_user or len(clean_user) < 3:
-                st.error("Tên đăng nhập cần tối thiểu 3 ký tự (chữ thường a-z, số 0-9, `.`, `_`, `-`).")
+            clean_user = unicodedata.normalize("NFC", " ".join(str(raw_username or "").split()))
+            if not clean_user or len(clean_user) < 2:
+                st.error("Vui lòng nhập Tên đăng nhập / Họ tên Lãnh đạo (tối thiểu 2 ký tự).")
             elif not all_projects and not selected_projects:
                 st.error("Vui lòng tick 'Xem TẤT CẢ dự án' hoặc chọn ít nhất 1 dự án.")
             elif len(pw1 or "") < 6:
@@ -246,7 +251,7 @@ def render_leader_accounts_admin(spreadsheet, project_rows: list, current_admin:
                 try:
                     ws = _ensure_leader_sheet(spreadsheet)
                     live_records = _read_leader_sheet_rows(spreadsheet)
-                    existing = next((r for r in live_records if r["username"] == clean_user), None)
+                    existing = next((r for r in live_records if _norm_leader_key(r["username"]) == _norm_leader_key(clean_user)), None)
                     salt = os.urandom(16).hex()
                     digest = _pbkdf2_hex(pw1, salt)
                     projects_str = "*" if all_projects else ", ".join(selected_projects)
