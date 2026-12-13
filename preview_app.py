@@ -1011,9 +1011,16 @@ def login(team_only=False):
         st.subheader("👷 ĐỘI TRƯỞNG – BÁO CÁO")
         st.caption("Nhập họ tên đã đăng ký và mật khẩu riêng. "
                    "Không cần biết mã đội hay mã tài khoản.")
-        if st.button("← Trở về trang chính",key="team_login_back"):
-            st.session_state["team_login_open"]=False
-            st.rerun()
+        nav_c1, nav_c2 = st.columns(2)
+        with nav_c1:
+            if st.button("📊 LÃNH ĐẠO – XEM BÁO CÁO", key="team_to_leader_btn", use_container_width=True):
+                st.session_state["team_login_open"] = False
+                st.session_state["leader_login_open"] = True
+                st.rerun()
+        with nav_c2:
+            if st.button("🔐 ADMIN / Đăng ký khác", key="team_login_back", use_container_width=True):
+                st.session_state["team_login_open"] = False
+                st.rerun()
     login_teams=read_sheet("QUAN_LY_DOI")
     login_projects=sorted({str(t.get("Mã dự án","")).strip()
                            for t in login_teams
@@ -1149,6 +1156,8 @@ def menu():
         # directly in Sheets, then revoke associated team and pending tasks.
         reconcile_deleted_captains()
     if not a:
+        if not st.session_state.get("leader_login_open"):
+            st.session_state.setdefault("team_login_open", True)
         if st.session_state.get("leader_login_open"):
             return "__LEADERSHIP_LOGIN__"
         if st.session_state.get("team_login_open"):
@@ -3251,16 +3260,27 @@ def images_to_drive(files, report_id, project_id="", point_id="", point_name="",
         description=f"TDV DỰ ÁN | Mã chứng từ: {report_id}"
     urls=[]
     for i, f in enumerate(files[:10]):
-        img=Image.open(f)
-        img=img.convert("RGB")
-        img.thumbnail((1280,1280))
-        buf=io.BytesIO()
-        img.save(buf,format="JPEG",quality=77,optimize=True)
-        buf.seek(0)
+        ext = "jpg"
+        mime = "image/jpeg"
+        try:
+            img=Image.open(f)
+            img=img.convert("RGB")
+            img.thumbnail((1280,1280))
+            buf=io.BytesIO()
+            img.save(buf,format="JPEG",quality=77,optimize=True)
+            buf.seek(0)
+        except Exception:
+            f.seek(0)
+            buf=io.BytesIO(f.read())
+            buf.seek(0)
+            orig_name = str(getattr(f, "name", "") or "")
+            if "." in orig_name:
+                ext = orig_name.rsplit(".", 1)[-1].lower()[:8] or "bin"
+            mime = str(getattr(f, "type", "") or "application/octet-stream")
         uploaded=drive.files().create(
-            body={"name":f"{photo_prefix}_{i+1}.jpg",
+            body={"name":f"{photo_prefix}_{i+1}.{ext}",
                   "parents":[folder],"description":description},
-            media_body=MediaIoBaseUpload(buf,mimetype="image/jpeg",resumable=False),
+            media_body=MediaIoBaseUpload(buf,mimetype=mime,resumable=False),
             supportsAllDrives=True,
             fields="id,webViewLink").execute()
         urls.append(uploaded.get("webViewLink") or
@@ -3909,8 +3929,9 @@ def report():
             st.session_state[camera_state_key]=capture_result["photos"][:5]
         camera_items=(st.session_state.get(camera_state_key,[]) or [])[:5]
         uploaded=st.file_uploader(
-            "🖼️ CHỌN ẢNH TỪ THƯ VIỆN (nếu cần)",
-            type=["jpg","jpeg","png"],accept_multiple_files=True,
+            "🖼️ CHỌN ẢNH TỪ THƯ VIỆN (hỗ trợ JPG, PNG, WEBP, HEIC, BMP...)",
+            type=["jpg","jpeg","png","webp","heic","heif","bmp","gif","tif","tiff"],
+            accept_multiple_files=True,
             key=gallery_key)
         photos=[]
         for item in camera_items:
@@ -3928,12 +3949,35 @@ def report():
         require_gps = mode!="Đã giao hàng"
         gps=None
         if require_gps:
-            st.markdown("**📍 Check-in GPS bắt buộc**")
+            st.markdown(
+                """
+                <div style="border:2px solid #2563eb;background:#eff6ff;border-radius:12px;padding:12px 14px;margin:8px 0 6px 0;">
+                    <div style="font-size:16px;font-weight:800;color:#1d4ed8;margin-bottom:4px;">
+                        📍 BƯỚC BẮT BUỘC: BẤM CHECK-IN LẤY TỌA ĐỘ GPS
+                    </div>
+                    <div style="font-size:13px;color:#1e3a8a;">
+                        Chạm vào nút định vị ngay bên dưới và chọn <b>Cho phép (Allow)</b> để hệ thống ghi nhận vị trí thực tế tại điểm.
+                    </div>
+                </div>
+                <style>
+                iframe[title*="streamlit_geolocation"] {
+                    border: 2px dashed #2563eb !important;
+                    border-radius: 10px !important;
+                    background: #f8fafc !important;
+                    min-height: 54px !important;
+                    padding: 4px !important;
+                }
+                </style>
+                """,
+                unsafe_allow_html=True,
+            )
             gps=streamlit_geolocation()
         else:
             st.caption("Vận chuyển không bắt buộc GPS check-in.")
         lat=gps.get("latitude") if isinstance(gps,dict) else None
         lon=gps.get("longitude") if isinstance(gps,dict) else None
+        if require_gps and lat is not None and lon is not None:
+            st.success(f"✅ ĐÃ CHECK-IN GPS THÀNH CÔNG: {float(lat):.5f}, {float(lon):.5f}")
         # Never offer an actionable submit if the PREVIEW photo destination
         # is missing; this used to surface only after clicking GỬI BÁO CÁO.
         if not PREVIEW_PHOTO_FOLDER_ID:
@@ -4198,23 +4242,23 @@ def dashboard():
     total=max(0,int(m.get("sites",0) or 0))
     st.caption("Số liệu lúc "+datetime.fromisoformat(now()).strftime("%d/%m/%Y %H:%M:%S")+
                " (giờ Việt Nam) • Nhấn CẬP NHẬT để làm mới.")
-    if (auth() or {}).get("role")=="ADMIN":
+    if (auth() or {}).get("role") in ("ADMIN", "LANH_DAO"):
         render_admin_dashboard(progress,project)
         return
     cards=[
         ("Điểm dự án","sites"),
         ("Đã phân bổ hàng","sites_allocated"),
-        ("VC giao tận xã đủ","sites_delivered"),
-        ("LĐ đã lắp đủ","sites_installed"),
-        ("VC bàn giao tập kết đủ","sites_vc_hub_done"),
-        ("KTV nhận tập kết đủ","sites_at_hub"),
+        ("Vận chuyển giao tận xã đủ","sites_delivered"),
+        ("Đã lắp đặt xong","sites_installed"),
+        ("Vận chuyển bàn giao tập kết đủ","sites_vc_hub_done"),
+        ("Kỹ thuật viên nhận tập kết đủ","sites_at_hub"),
     ]
     chart_rows=[
         ("Phân bổ hàng","sites_allocated"),
-        ("VC giao tận xã","sites_delivered"),
-        ("LĐ lắp đặt đủ","sites_installed"),
-        ("VC bàn giao tập kết","sites_vc_hub_done"),
-        ("KTV nhận tập kết","sites_at_hub"),
+        ("Vận chuyển giao tận xã","sites_delivered"),
+        ("Đã lắp đặt xong","sites_installed"),
+        ("Vận chuyển bàn giao tập kết","sites_vc_hub_done"),
+        ("Kỹ thuật viên nhận tập kết","sites_at_hub"),
     ]
     card_html="".join(
         '<div class="kpi"><div class="label">'+label+
