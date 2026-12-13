@@ -1174,7 +1174,11 @@ def menu():
                 "🗺️ Tìm đường"]
     elif a["role"] == "LANH_DAO":
         # Executive landing is always the read-only progress view.
-        st.caption("📊 LÃNH ĐẠO • Chế độ chỉ xem")
+        leader_label = a.get("display_name") or a.get("username") or ""
+        if leader_label and leader_label != LEADER_SESSION_USERNAME:
+            st.caption(f"📊 LÃNH ĐẠO: {leader_label} • Chế độ chỉ xem")
+        else:
+            st.caption("📊 LÃNH ĐẠO • Chế độ chỉ xem")
         if st.button("🚪 ĐĂNG XUẤT",use_container_width=True,
                      key="leader_logout"):
             st.session_state.pop("auth",None)
