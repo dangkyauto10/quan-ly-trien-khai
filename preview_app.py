@@ -4335,6 +4335,13 @@ def report():
             if not st.checkbox("Tôi xác nhận đã giao đủ hàng và lắp đặt xong tại điểm này.",
                                key="confirm_combined_"+photo_key):
                 return
+        last_done = st.session_state.get("_last_report_done")
+        if last_done and last_done.get("key") == f"{chosen[0]}|{chosen[1]}|{mode}":
+            st.success(
+                f"✅ **BÁO CÁO ĐÃ HOÀN THÀNH** — Mã `{last_done['rid']}` • "
+                f"Điểm **{last_done['site_name']}** (`{last_done['site_id']}`) • "
+                f"{last_done['count']} nhiệm vụ • Lúc {last_done['time']}"
+            )
         if st.button("✅ GỬI BÁO CÁO",type="primary",use_container_width=True):
             if not any(v>0 for v in increments.values()):
                 st.error("Phải nhập SL thực tế vừa thực hiện lớn hơn 0.")
@@ -4342,6 +4349,11 @@ def report():
             if st.session_state.get("_report_attempt_pending"):
                 st.error("Lần gửi trước chưa được đối soát. Bấm CẬP NHẬT HÀNG VC hoặc nhờ ADMIN kiểm tra trước khi gửi lại.")
                 return
+            status_box = st.status(
+                "⏳ Đang gửi báo cáo... Vui lòng KHÔNG đóng màn hình hoặc bấm gửi lại!",
+                expanded=True
+            )
+            progress_bar = status_box.progress(10, text="1/4 • Đang kiểm tra quyền và trạng thái nhiệm vụ...")
             # Server-side recheck: never trust a selected team/name from browser.
             live=[]
             for tab, rows in targets.items():
@@ -4357,6 +4369,7 @@ def report():
                             current.get("Trạng thái")==closed or
                             current.get("Trạng thái")!=row.get("Trạng thái") or
                             numeric(current.get("SL thực tế"))!=numeric(row.get("SL thực tế"))):
+                        status_box.update(label="❌ Không thể gửi báo cáo", state="error", expanded=True)
                         fail("Quyền, SL thực tế hoặc trạng thái đã thay đổi. Vui lòng tải lại.")
                     live.append((tab,current))
             # Re-read live VC status before installation; no stale/cached approval.
@@ -4367,10 +4380,12 @@ def report():
                        for row in lrows]
                 if any(not row or row.get("Mã đội KTV")!=tid or
                        row.get("Trạng thái")=="Đã lắp đặt" for row in fresh):
+                    status_box.update(label="❌ Không thể gửi báo cáo", state="error", expanded=True)
                     fail("Nhiệm vụ lắp đã đổi; không báo cáo. Hãy tải lại.")
                 if not site_may_complete_installation(
                         chosen[0],chosen[1],fresh,read_sheet("VAN_CHUYEN"),
                         read_sheet("BAN_GIAO_TAP_KET")):
+                    status_box.update(label="❌ Không thể gửi báo cáo", state="error", expanded=True)
                     fail("Hàng VC chưa giao đủ hoặc chưa đối soát được; "
                          "không thể xác nhận lắp đặt.")
             if combined:
@@ -4382,6 +4397,7 @@ def report():
                                          read_sheet_live("LAP_DAT"),read_sheet_live("BAN_GIAO_TAP_KET"),
                                          read_sheet_live("KHO_PHAN_BO"))
                 except ValueError as exc:
+                    status_box.update(label="❌ Không thể gửi báo cáo", state="error", expanded=True)
                     fail(str(exc))
             if mode=="Đã giao hàng":
                 read_sheet.clear()
@@ -4394,22 +4410,26 @@ def report():
                            and r.get("Mã đội VC giao")}
                 if any((chosen[0],chosen[1],r.get("SKU"),tid) in confirmed
                        for r in vrows):
+                    status_box.update(label="❌ Không thể gửi báo cáo", state="error", expanded=True)
                     fail("Hàng đã được KTV ký nhận tại điểm tập kết. "
                          "Không báo giao tận xã lần thứ hai.")
             rid="BC-"+uuid.uuid4().hex[:16].upper()
             submitted_at=now()
             p=lookup(read_sheet("DANH_SACH_DIEM"),"Mã điểm",chosen[1]) or {}
-            dest=p.get("Link Google Maps") or ("https://www.google.com/maps/search/?api=1&query="+quote(p.get("Tên xã/phường/đơn vị",chosen[1])))
+            site_name=p.get("Tên xã/phường/đơn vị",chosen[1])
+            dest=p.get("Link Google Maps") or ("https://www.google.com/maps/search/?api=1&query="+quote(site_name))
             maps=(f"https://www.google.com/maps?q={lat},{lon}" if require_gps else dest)
             st.session_state["_report_attempt_pending"]=rid
             phase="lưu ảnh Drive"
             try:
+                progress_bar.progress(35, text=f"2/4 • Đang tải {len(photos)} ảnh minh chứng lên Google Drive...")
                 urls=images_to_drive(
                     photos,rid,chosen[0],chosen[1],
-                    p.get("Tên xã/phường/đơn vị",chosen[1]),submitted_at)
+                    site_name,submitted_at)
                 # All source rows are refreshed after photo upload. Business
                 # updates are issued together; no half-synced status/report.
                 phase="đối soát dữ liệu sau tải ảnh"
+                progress_bar.progress(65, text="3/4 • Đã tải ảnh xong. Đang đối soát dữ liệu mới nhất...")
                 read_sheet.clear()
                 vc_latest=read_sheet_live("VAN_CHUYEN")
                 ld_latest=read_sheet_live("LAP_DAT")
@@ -4454,7 +4474,7 @@ def report():
                     requests,results=atomic_combined_report_requests(
                         sheets,rid,submitted_at,a["username"],a["role"],tid,
                         chosen[0],chosen[1],urls,maps,lat,lon,vc_latest,ld_latest,
-                        read_sheet_live("TIEN_DO"),p.get("Tên xã/phường/đơn vị",chosen[1]),
+                        read_sheet_live("TIEN_DO"),site_name,
                         prior_ids,read_sheet_live("BAN_GIAO_TAP_KET"),read_sheet_live("KHO_PHAN_BO"))
                 else:
                     requests,results=atomic_report_requests(
@@ -4462,8 +4482,9 @@ def report():
                         chosen[0],chosen[1],mode,refreshed,increments,
                         urls,maps,lat,lon,vc_latest,ld_latest,
                         read_sheet_live("TIEN_DO"),
-                        p.get("Tên xã/phường/đơn vị",chosen[1]),prior_ids)
+                        site_name,prior_ids)
                 phase="ghi đồng bộ Google Sheets"
+                progress_bar.progress(85, text="4/4 • Đang ghi đồng bộ báo cáo và tiến độ lên Google Sheets...")
                 client()[0].batch_update({"requests":requests})
                 if require_gps and lat is not None and lon is not None:
                     try:
@@ -4474,18 +4495,36 @@ def report():
                         st.warning("Báo cáo đã lưu nhưng chưa đồng bộ địa điểm vào DANH_SACH_DIEM: " + type(sync_exc).__name__)
                 read_sheet.clear()
                 st.session_state.pop("_report_attempt_pending",None)
+                st.session_state["_last_report_done"]={
+                    "key": f"{chosen[0]}|{chosen[1]}|{mode}",
+                    "rid": rid,
+                    "site_id": chosen[1],
+                    "site_name": site_name,
+                    "count": len(results),
+                    "time": submitted_at,
+                }
+                progress_bar.progress(100, text="✅ Hoàn tất 4/4 — Báo cáo đã lưu thành công!")
+                status_box.update(
+                    label=f"✅ BÁO CÁO ĐÃ HOÀN THÀNH • Mã {rid}",
+                    state="complete",
+                    expanded=True
+                )
+                st.toast(f"Báo cáo {rid} đã hoàn thành!", icon="✅")
                 if combined:
                     st.success(f"ĐÃ GIAO HÀNG VÀ LẮP ĐẶT XONG — {len(results)} nhiệm vụ đã ghi. "
-                               "Hai báo cáo và tiến độ đã lưu cùng giao dịch.")
+                               f"Mã báo cáo: {rid}. Hai báo cáo và tiến độ đã lưu cùng giao dịch.")
                 else:
-                    st.success(f"Đã ghi {len(results)} nhiệm vụ theo SL THỰC TẾ. "
-                               "Báo cáo, trạng thái, tiến độ và nhật ký đã ghi cùng giao dịch.")
+                    st.success(f"BÁO CÁO ĐÃ HOÀN THÀNH — Đã ghi {len(results)} nhiệm vụ theo SL THỰC TẾ. "
+                               f"Mã báo cáo: {rid}. Báo cáo, trạng thái, tiến độ và nhật ký đã ghi cùng giao dịch.")
+                st.caption(f"Điểm: {site_name} ({chosen[1]}) • Thời gian ghi nhận: {submitted_at}")
             except ValueError as exc:
                 read_sheet.clear()
+                status_box.update(label="❌ Gửi báo cáo chưa hoàn tất", state="error", expanded=True)
                 st.error("KHÔNG ghi số liệu: "+str(exc)+
                          ". Cần đối soát trước khi gửi lại.")
             except Exception as exc:
                 read_sheet.clear()
+                status_box.update(label="⚠️ Chưa xác nhận được kết quả gửi báo cáo", state="error", expanded=True)
                 # Google Sheets batch_update may commit despite a lost response.
                 # Keep the duplicate-submit guard until ADMIN reconciles.
                 error_label=(drive_error_summary(exc)
