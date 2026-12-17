@@ -2640,6 +2640,382 @@ def supplemental_site_assignment_admin():
                          "VAN_CHUYEN và LAP_DAT trước khi thử lại.")
 
 
+_ADMIN_OVERRIDE_HUB_STATUS_ACTIVE = "KTV đã nhận tại tập kết"
+_ADMIN_OVERRIDE_HUB_STATUS_REVOKED = "Đã thu hồi chờ bàn giao lại"
+_ADMIN_REG_RIGHT_COLS = {
+    "VAN_CHUYEN": (13, "Điểm VC Admin duyệt"),
+    "LAP_DAT": (14, "Điểm LĐ Admin duyệt"),
+}
+
+
+def _admin_cell_req(sheet_id, row_1based, col_0based, value):
+    return {
+        "updateCells": {
+            "range": {
+                "sheetId": sheet_id,
+                "startRowIndex": row_1based - 1,
+                "endRowIndex": row_1based,
+                "startColumnIndex": col_0based,
+                "endColumnIndex": col_0based + 1,
+            },
+            "rows": [{
+                "values": [{"userEnteredValue": {"stringValue": str(value)}}]
+            }],
+            "fields": "userEnteredValue",
+        }
+    }
+
+
+def _admin_append_req(sheet_id, values):
+    return {
+        "appendCells": {
+            "sheetId": sheet_id,
+            "rows": [{
+                "values": [{"userEnteredValue": {"stringValue": str(v)}} for v in values]
+            }],
+            "fields": "userEnteredValue",
+        }
+    }
+
+
+def _build_admin_override_plan(project, source, chosen, mode, tasks, hubs,
+                               registrations, target_team=None, suspend=False):
+    team_id = str(source.get("Mã đội") or "").strip()
+    team_name = str(source.get("Tên đội/đội trưởng") or team_id).strip()
+    target_id = str(target_team.get("Mã đội") or "").strip() if target_team else ""
+    target_name = str(target_team.get("Tên đội/đội trưởng") or target_id).strip() if target_team else ""
+    transfer = bool(target_team) and not suspend
+
+    if suspend:
+        kinds = []
+        for m in allowed_modes(source):
+            for tab in ROLE_TABS.get(m, ()):
+                if tab not in kinds:
+                    kinds.append(tab)
+        kinds = tuple(kinds)
+    else:
+        kinds = tuple(ROLE_TABS.get(mode, ()))
+
+    source_reg = active_registration(registrations, project, team_id)
+    if suspend:
+        affected_sites = set()
+        for tab in kinds:
+            field = _ADMIN_REG_RIGHT_COLS[tab][1]
+            affected_sites.update(site_ids(source_reg.get(field)))
+        for tab in kinds:
+            assigned_field = TASK_SCHEMA[tab][1]
+            for r in tasks.get(tab, []):
+                if (r.get("Mã dự án") == project
+                        and r.get(assigned_field) == team_id
+                        and r.get("Mã điểm")):
+                    affected_sites.add(str(r.get("Mã điểm")).strip())
+    else:
+        affected_sites = {str(pid).strip() for pid in chosen if str(pid).strip()}
+
+    changes = []
+    done_tasks = []
+    for tab in kinds:
+        assigned_field = TASK_SCHEMA[tab][1]
+        for r in tasks.get(tab, []):
+            if r.get("Mã dự án") != project:
+                continue
+            if r.get(assigned_field) != team_id:
+                continue
+            pid = str(r.get("Mã điểm") or "").strip()
+            if pid not in affected_sites:
+                continue
+            status = str(r.get("Trạng thái") or "").strip()
+            has_report = bool(str(r.get("Mã báo cáo") or "").strip())
+            is_done = has_report or status.startswith("Đã ")
+            if suspend and is_done:
+                done_tasks.append({
+                    "tab": tab,
+                    "point": pid,
+                    "sku": r.get("SKU", ""),
+                    "status": status,
+                })
+                continue
+            row_idx = r.get("_row")
+            if not isinstance(row_idx, int) or row_idx < 2:
+                continue
+            if is_done:
+                done_tasks.append({
+                    "tab": tab,
+                    "point": pid,
+                    "sku": r.get("SKU", ""),
+                    "status": status,
+                })
+            changes.append({
+                "tab": tab,
+                "row": row_idx,
+                "point": pid,
+                "sku": str(r.get("SKU") or ""),
+                "old_note": str(r.get("Ghi chú") or ""),
+                "status": status,
+            })
+
+    hub_rows = []
+    for r in hubs:
+        if r.get("Mã dự án") != project:
+            continue
+        pid = str(r.get("Mã điểm") or "").strip()
+        if pid not in affected_sites:
+            continue
+        if str(r.get("Trạng thái") or "").strip() != _ADMIN_OVERRIDE_HUB_STATUS_ACTIVE:
+            continue
+        ktv_match = str(r.get("Mã đội KTV nhận") or "").strip() == team_id
+        vc_match = str(r.get("Mã đội VC giao") or "").strip() == team_id
+        if not (ktv_match or vc_match):
+            continue
+        row_idx = r.get("_row")
+        if not isinstance(row_idx, int) or row_idx < 2:
+            continue
+        hub_rows.append({
+            "row": row_idx,
+            "point": pid,
+            "sku": str(r.get("SKU") or ""),
+            "receipt": str(r.get("Mã biên bản hệ thống") or ""),
+            "ktv_id": str(r.get("Mã đội KTV nhận") or "").strip(),
+            "vc_id": str(r.get("Mã đội VC giao") or "").strip(),
+            "old_note": str(r.get("Ghi chú") or ""),
+        })
+
+    reg_updates = []
+    if isinstance(source_reg.get("_row"), int) and source_reg["_row"] >= 2:
+        for tab in kinds:
+            col_idx, field = _ADMIN_REG_RIGHT_COLS[tab]
+            current = set(site_ids(source_reg.get(field)))
+            updated = sorted(current - affected_sites)
+            if updated != sorted(current):
+                reg_updates.append({
+                    "row": source_reg["_row"],
+                    "col": col_idx,
+                    "value": ", ".join(updated),
+                    "who": team_id,
+                    "tab": tab,
+                })
+
+    if transfer:
+        target_reg = active_registration(registrations, project, target_id)
+        if not (isinstance(target_reg.get("_row"), int) and target_reg["_row"] >= 2):
+            raise ValueError("Đội nhận chưa có dòng đăng ký hợp lệ trong DANG_KY_THANH_VIEN.")
+        for tab in kinds:
+            col_idx, field = _ADMIN_REG_RIGHT_COLS[tab]
+            current = set(site_ids(target_reg.get(field)))
+            updated = sorted(current | affected_sites)
+            if updated != sorted(current):
+                reg_updates.append({
+                    "row": target_reg["_row"],
+                    "col": col_idx,
+                    "value": ", ".join(updated),
+                    "who": target_id,
+                    "tab": tab,
+                })
+
+    released_sites = sorted(affected_sites)
+    return {
+        "project": project,
+        "team_id": team_id,
+        "team_name": team_name,
+        "target_id": target_id,
+        "target_name": target_name,
+        "suspend": suspend,
+        "transfer": transfer,
+        "kinds": kinds,
+        "released_sites": released_sites,
+        "changes": changes,
+        "done_tasks": done_tasks,
+        "hub_rows": hub_rows,
+        "reg_updates": reg_updates,
+    }
+
+
+def _admin_override_signature(plan):
+    return (
+        plan["project"],
+        plan["team_id"],
+        plan["target_id"],
+        plan["suspend"],
+        plan["transfer"],
+        tuple(plan["kinds"]),
+        tuple(plan["released_sites"]),
+        tuple((c["tab"], c["row"], c["point"], c["sku"], c["status"]) for c in plan["changes"]),
+        tuple((h["row"], h["point"], h["sku"], h["receipt"], h["ktv_id"], h["vc_id"]) for h in plan["hub_rows"]),
+        tuple((u["row"], u["col"], u["value"]) for u in plan["reg_updates"]),
+    )
+
+
+def _admin_override_requests(plan, sheet_ids, timestamp, username, reason):
+    reqs = []
+    dest_label = plan["target_id"] if plan["transfer"] else "CHỜ CẤP LẠI"
+    action_label = (
+        "ADMIN khóa đội/thu hồi đối soát" if plan["suspend"]
+        else "ADMIN chuyển giao đối soát" if plan["transfer"]
+        else "ADMIN thu hồi đối soát"
+    )
+    tag = f"[{action_label} {timestamp} bởi {username}] {plan['team_id']} -> {dest_label}: {reason}"
+
+    for c in plan["changes"]:
+        sid = sheet_ids[c["tab"]]
+        new_owner = plan["target_id"] if plan["transfer"] else ""
+        reqs.append(_admin_cell_req(sid, c["row"], 6, new_owner))
+        merged_note = (c["old_note"] + " | " + tag).strip(" |")
+        reqs.append(_admin_cell_req(sid, c["row"], 13, merged_note))
+
+    hub_sid = sheet_ids["BAN_GIAO_TAP_KET"]
+    for h in plan["hub_rows"]:
+        merged_note = (h["old_note"] + " | " + tag).strip(" |")
+        reqs.append(_admin_cell_req(hub_sid, h["row"], 19, merged_note))
+        if plan["transfer"]:
+            if "LAP_DAT" in plan["kinds"] and h["ktv_id"] == plan["team_id"]:
+                reqs.append(_admin_cell_req(hub_sid, h["row"], 3, plan["target_id"]))
+                reqs.append(_admin_cell_req(hub_sid, h["row"], 4, plan["target_name"]))
+            if "VAN_CHUYEN" in plan["kinds"] and h["vc_id"] == plan["team_id"]:
+                reqs.append(_admin_cell_req(hub_sid, h["row"], 20, plan["target_id"]))
+                reqs.append(_admin_cell_req(hub_sid, h["row"], 14, plan["target_name"]))
+        else:
+            reqs.append(_admin_cell_req(hub_sid, h["row"], 18, _ADMIN_OVERRIDE_HUB_STATUS_REVOKED))
+
+    reg_sid = sheet_ids["DANG_KY_THANH_VIEN"]
+    for u in plan["reg_updates"]:
+        reqs.append(_admin_cell_req(reg_sid, u["row"], u["col"], u["value"]))
+
+    detail = (
+        f"Dự án {plan['project']}; Đội cũ: {plan['team_id']} ({plan['team_name']}); "
+        f"Đích: {dest_label}; Công đoạn: {','.join(plan['kinds'])}; "
+        f"Điểm: {','.join(plan['released_sites'])}; "
+        f"Nhiệm vụ đổi: {len(plan['changes'])}; "
+        f"Dòng biên bản tập kết cập nhật: {len(plan['hub_rows'])}; "
+        f"Lý do: {reason}"
+    )
+    reqs.append(_admin_append_req(
+        sheet_ids["NHAT_KY_HE_THONG"],
+        [timestamp, username, "ADMIN", "ADMIN THU HỒI/CHUYỂN GIAO ĐỐI SOÁT",
+         "PHAN_CONG_DOI", f"{plan['project']}|{plan['team_id']}", "OK", detail],
+    ))
+    return reqs
+
+
+def _render_admin_override_ui(project, source, chosen, mode, tasks, hubs,
+                              registrations, target, suspend, transfer, block_msg):
+    st.warning(block_msg)
+    if suspend:
+        st.info("Chế độ đội nghỉ có biên bản/chứng từ vẫn cần ADMIN xử lý từng điểm ở chế độ "
+                "Thu hồi hoặc Giao lại trực tiếp để đảm bảo đối soát chính xác.")
+        return
+    try:
+        ov_plan = _build_admin_override_plan(
+            project, source, chosen, mode, tasks, hubs, registrations,
+            target_team=target, suspend=False)
+    except ValueError as ov_exc:
+        st.error("Chưa thể mở quyền thu hồi đối soát: " + str(ov_exc))
+        return
+
+    with st.container(border=True):
+        st.markdown("#### 🛡️ QUYỀN ADMIN: THU HỒI / CHUYỂN GIAO CÓ ĐỐI SOÁT")
+        st.caption(
+            "Dùng khi điểm đã có biên bản tập kết (`BAN_GIAO_TAP_KET`) hoặc đang giữ hàng nhưng "
+            "ADMIN cần thu hồi/chuyển giao cho đội khác. Giữ nguyên lịch sử chứng từ gốc, ảnh ký, "
+            "số lượng `KHO_PHAN_BO` và mọi nhiệm vụ khác của đội."
+        )
+        m1, m2, m3 = st.columns(3)
+        m1.metric("Nhiệm vụ sẽ chuyển", len(ov_plan["changes"]))
+        m2.metric("Dòng biên bản tập kết", len(ov_plan["hub_rows"]))
+        m3.metric("Dòng đã báo cáo", len(ov_plan["done_tasks"]))
+
+        if ov_plan["done_tasks"]:
+            st.error(
+                "Cảnh báo: có nhiệm vụ đã ghi nhận trạng thái hoàn thành/báo cáo. "
+                "Nếu xác nhận, hệ thống chỉ đổi mã đội phụ trách và nối ghi chú đối soát — "
+                "KHÔNG xóa ảnh, tọa độ GPS hay báo cáo đã gửi."
+            )
+            with st.expander("Xem các dòng đã có báo cáo / hoàn thành"):
+                display_centered_table(ov_plan["done_tasks"], hide_index=True, use_container_width=True)
+
+        if ov_plan["changes"]:
+            with st.expander("Xem các nhiệm vụ VC/LĐ sẽ cập nhật"):
+                display_centered_table(
+                    [{"Công đoạn": c["tab"], "Mã điểm": c["point"], "SKU": c["sku"],
+                      "Trạng thái": c["status"],
+                      "Xử lý": ("Giao cho " + ov_plan["target_id"]
+                                if ov_plan["transfer"] else "Trả về chờ cấp lại")}
+                     for c in ov_plan["changes"]],
+                    hide_index=True, use_container_width=True)
+
+        if ov_plan["hub_rows"]:
+            with st.expander("Xem các dòng biên bản tập kết sẽ cập nhật"):
+                display_centered_table(
+                    [{"Biên bản": h["receipt"], "Mã điểm": h["point"], "SKU": h["sku"],
+                      "KTV hiện tại": h["ktv_id"], "VC hiện tại": h["vc_id"],
+                      "Xử lý": ("Cập nhật đội nhận/giao mới + ghi chú"
+                                if ov_plan["transfer"]
+                                else f"Đổi trạng thái -> {_ADMIN_OVERRIDE_HUB_STATUS_REVOKED} + giữ ảnh gốc")}
+                     for h in ov_plan["hub_rows"]],
+                    hide_index=True, use_container_width=True)
+
+        sig = hashlib.sha256(repr(_admin_override_signature(ov_plan)).encode()).hexdigest()[:16]
+        reason = st.text_input(
+            "Lý do / ghi chú đối soát bàn giao lại (bắt buộc)",
+            placeholder="Ví dụ: Đã kiểm đếm, bàn giao lại hàng Hà Giang 1 & 2 cho đội mới...",
+            key=f"admin_ov_reason_{sig}")
+        ack = st.checkbox(
+            "Tôi (ADMIN) xác nhận thu hồi / chuyển giao có đối soát và chịu trách nhiệm "
+            "bàn giao lại hàng hóa, chứng từ.",
+            key=f"admin_ov_ack_{sig}")
+        btn_label = ("🛡️ XÁC NHẬN ADMIN GIAO LẠI CÓ ĐỐI SOÁT"
+                     if transfer else "🛡️ XÁC NHẬN ADMIN THU HỒI CÓ ĐỐI SOÁT")
+        if st.button(btn_label, type="primary", use_container_width=True,
+                     disabled=not (ack and reason.strip()), key=f"admin_ov_commit_{sig}"):
+            try:
+                read_sheet.clear()
+                live_teams = read_sheet_live("QUAN_LY_DOI")
+                src_matches = [r for r in live_teams
+                               if r.get("Mã đội") == source["Mã đội"]
+                               and r.get("Mã dự án") == project]
+                if len(src_matches) != 1:
+                    fail("Không xác định được đội nguồn duy nhất.")
+                live_target = None
+                if transfer:
+                    tgt_matches = [r for r in live_teams
+                                   if r.get("Mã đội") == target["Mã đội"]
+                                   and r.get("Mã dự án") == project]
+                    if len(tgt_matches) != 1:
+                        fail("Không xác định được đội nhận duy nhất.")
+                    live_target = tgt_matches[0]
+                live_tasks = {
+                    "VAN_CHUYEN": read_sheet_live("VAN_CHUYEN"),
+                    "LAP_DAT": read_sheet_live("LAP_DAT"),
+                }
+                live_hubs = read_sheet_live("BAN_GIAO_TAP_KET")
+                live_regs = read_sheet_live("DANG_KY_THANH_VIEN")
+                live_plan = _build_admin_override_plan(
+                    project, src_matches[0], chosen, mode, live_tasks, live_hubs,
+                    live_regs, target_team=live_target, suspend=False)
+                if _admin_override_signature(live_plan) != _admin_override_signature(ov_plan):
+                    fail("Dữ liệu vừa thay đổi trước khi ghi. Hãy tải lại để đối soát.")
+                sheetnames = ["VAN_CHUYEN", "LAP_DAT", "BAN_GIAO_TAP_KET",
+                              "DANG_KY_THANH_VIEN", "NHAT_KY_HE_THONG"]
+                sheet_ids = {tab: sheet(tab).id for tab in sheetnames}
+                reqs = _admin_override_requests(
+                    live_plan, sheet_ids, now(), auth()["username"], reason.strip())
+                client()[0].batch_update({"requests": reqs})
+                read_sheet.clear()
+                st.session_state["team_change_notice"] = (
+                    f"[ADMIN đối soát] Đã xử lý {len(live_plan['changes'])} nhiệm vụ và "
+                    f"{len(live_plan['hub_rows'])} dòng biên bản tập kết của đội "
+                    f"{live_plan['team_id']} (điểm: {', '.join(live_plan['released_sites'])}). "
+                    "KHO_PHAN_BO và chứng từ gốc vẫn được giữ nguyên."
+                )
+                st.rerun()
+            except Exception as exc:
+                read_sheet.clear()
+                st.error(
+                    "Chưa xác nhận được thao tác ADMIN đối soát (" +
+                    type(exc).__name__ + "). KHÔNG bấm lại ngay; "
+                    "ADMIN kiểm tra VAN_CHUYEN, LAP_DAT, BAN_GIAO_TAP_KET, DANG_KY_THANH_VIEN."
+                )
+
+
 def team_reassignment_admin():
     """Explicit ADMIN operation; never alter KHO_PHAN_BO or completed evidence."""
     require_role("ADMIN")
@@ -2735,7 +3111,9 @@ def team_reassignment_admin():
                 registrations=registrations,
                 all_teams=read_sheet("QUAN_LY_DOI"))
         except ValueError as exc:
-            st.warning(str(exc))
+            _render_admin_override_ui(
+                project, source, chosen, mode, tasks, hubs,
+                registrations, target, suspend, transfer, str(exc))
             return
         c1,c2=st.columns(2)
         c1.metric("Nhiệm vụ có thể chuyển",len(planned["changes"]))
