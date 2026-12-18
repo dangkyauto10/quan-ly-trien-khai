@@ -4335,6 +4335,26 @@ def report():
             if not st.checkbox("Tôi xác nhận đã giao đủ hàng và lắp đặt xong tại điểm này.",
                                key="confirm_combined_"+photo_key):
                 return
+        pending_rid = st.session_state.get("_report_attempt_pending")
+        if pending_rid:
+            st.warning(
+                f"Lần gửi trước (`{pending_rid}`) chưa kịp xác nhận phản hồi từ Google Sheets. "
+                "Anh/chị bấm nút bên dưới để hệ thống tự kiểm tra lại ngay."
+            )
+            if st.button("🔍 KIỂM TRA LẠI TRẠNG THÁI BÁO CÁO", use_container_width=True,
+                         key="check_pending_report_" + str(pending_rid)):
+                try:
+                    read_sheet.clear()
+                    prior_check = read_sheet_live("BAO_CAO_TRIEN_KHAI")
+                    found = any(str(r.get("Mã báo cáo") or "").strip() == str(pending_rid).strip()
+                                for r in prior_check)
+                    st.session_state.pop("_report_attempt_pending", None)
+                    if found:
+                        st.success(f"✅ Báo cáo `{pending_rid}` **ĐÃ ĐƯỢC LƯU** trên hệ thống! Không cần gửi lại.")
+                    else:
+                        st.info(f"Báo cáo `{pending_rid}` chưa được ghi vào hệ thống. Đã mở khóa để anh/chị gửi lại bình thường.")
+                except Exception as chk_exc:
+                    st.error("Chưa kiểm tra được Google Sheets (" + type(chk_exc).__name__ + "). Vui lòng đợi vài giây rồi thử lại.")
         last_done = st.session_state.get("_last_report_done")
         if last_done and last_done.get("key") == f"{chosen[0]}|{chosen[1]}|{mode}":
             st.success(
@@ -4347,8 +4367,27 @@ def report():
                 st.error("Phải nhập SL thực tế vừa thực hiện lớn hơn 0.")
                 return
             if st.session_state.get("_report_attempt_pending"):
-                st.error("Lần gửi trước chưa được đối soát. Bấm CẬP NHẬT HÀNG VC hoặc nhờ ADMIN kiểm tra trước khi gửi lại.")
-                return
+                old_rid = str(st.session_state["_report_attempt_pending"]).strip()
+                try:
+                    read_sheet.clear()
+                    prior_check = read_sheet_live("BAO_CAO_TRIEN_KHAI")
+                    already_saved = any(
+                        str(r.get("Mã báo cáo") or "").strip() == old_rid
+                        for r in prior_check
+                    )
+                except Exception:
+                    st.error(
+                        f"Đang chờ đối soát mã `{old_rid}` nhưng tạm chưa kết nối được Google Sheets. "
+                        "Anh/chị đợi vài giây rồi bấm KIỂM TRA LẠI TRẠNG THÁI BÁO CÁO."
+                    )
+                    return
+                st.session_state.pop("_report_attempt_pending", None)
+                if already_saved:
+                    st.success(
+                        f"✅ Báo cáo `{old_rid}` đã được lưu thành công trước đó! "
+                        "Không gửi trùng lần thứ hai."
+                    )
+                    return
             status_box = st.status(
                 "⏳ Đang gửi báo cáo... Vui lòng KHÔNG đóng màn hình hoặc bấm gửi lại!",
                 expanded=True
@@ -4519,26 +4558,26 @@ def report():
                 st.caption(f"Điểm: {site_name} ({chosen[1]}) • Thời gian ghi nhận: {submitted_at}")
             except ValueError as exc:
                 read_sheet.clear()
+                st.session_state.pop("_report_attempt_pending", None)
                 status_box.update(label="❌ Gửi báo cáo chưa hoàn tất", state="error", expanded=True)
                 st.error("KHÔNG ghi số liệu: "+str(exc)+
-                         ". Cần đối soát trước khi gửi lại.")
+                         ". Dữ liệu chưa bị ghi; anh/chị có thể kiểm tra và gửi lại.")
             except Exception as exc:
                 read_sheet.clear()
                 status_box.update(label="⚠️ Chưa xác nhận được kết quả gửi báo cáo", state="error", expanded=True)
-                # Google Sheets batch_update may commit despite a lost response.
-                # Keep the duplicate-submit guard until ADMIN reconciles.
                 error_label=(drive_error_summary(exc)
                              if phase=="lưu ảnh Drive" else type(exc).__name__)
                 if phase=="ghi đồng bộ Google Sheets":
+                    # Only keep the pending lock when Sheets batch_update outcome is ambiguous.
                     st.error("CHƯA XÁC NHẬN ĐƯỢC GIAO DỊCH Google Sheets ("+
-                             type(exc).__name__+"). KHÔNG bấm lại. "
-                             "ADMIN kiểm tra mã "+rid+
-                             " trong BAO_CAO_TRIEN_KHAI rồi mới thử tiếp.")
+                             type(exc).__name__+"). Bấm nút KIỂM TRA LẠI TRẠNG THÁI BÁO CÁO "
+                             "để hệ thống tự đối soát mã "+rid+" trước khi gửi lại.")
                 else:
+                    # Nothing was written to Google Sheets yet, so safely clear the lock.
+                    st.session_state.pop("_report_attempt_pending", None)
                     st.error("CHƯA LƯU ĐƯỢC BÁO CÁO tại bước "+phase+
-                             " ("+error_label+"). KHÔNG bấm lại. "
-                             "ADMIN kiểm tra ảnh Drive và mã "+rid+
-                             " trong BAO_CAO_TRIEN_KHAI trước khi thử tiếp.")
+                             " ("+error_label+"). Dữ liệu chưa ghi lên Google Sheets — "
+                             "anh/chị có thể kiểm tra mạng và bấm GỬI BÁO CÁO lại.")
 
 def dashboard():
     """Compact, read-only leadership dashboard: ADMIN / LANH_DAO."""
