@@ -3081,13 +3081,18 @@ def team_reassignment_admin():
             locs={(r.get("Mã dự án"),r.get("Mã điểm")):
                   r.get("Tên xã/phường/đơn vị","")
                   for r in read_sheet("DANH_SACH_DIEM")}
+            pick_all_sites = st.checkbox(
+                f"☑️ Chọn tất cả {len(sites)} điểm của đội này (có thể bỏ tick từng điểm thừa ở ô dưới)",
+                key=f"team_change_all_{project}_{source['Mã đội']}_{mode}",
+            )
             chosen=st.multiselect(
                 "5. Tìm và chọn các điểm cần thu hồi / giao lại",
                 sites,
+                default=(sites if pick_all_sites else []),
                 format_func=lambda pid:
                     f"{locs.get((project,pid),pid)} • {pid}",
                 placeholder="Gõ tên điểm hoặc mã điểm để tìm...",
-                key=f"team_change_sites_{project}_{source['Mã đội']}_{mode}")
+                key=f"team_change_sites_{project}_{source['Mã đội']}_{mode}_{int(pick_all_sites)}")
             if transfer:
                 destinations=[t for t in candidates
                               if t["Mã đội"]!=source["Mã đội"]
