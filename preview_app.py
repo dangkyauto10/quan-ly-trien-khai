@@ -3081,18 +3081,34 @@ def team_reassignment_admin():
             locs={(r.get("Mã dự án"),r.get("Mã điểm")):
                   r.get("Tên xã/phường/đơn vị","")
                   for r in read_sheet("DANH_SACH_DIEM")}
-            pick_all_sites = st.checkbox(
-                f"☑️ Chọn tất cả {len(sites)} điểm của đội này (có thể bỏ tick từng điểm thừa ở ô dưới)",
-                key=f"team_change_all_{project}_{source['Mã đội']}_{mode}",
+            src_id = str(source.get("Mã đội") or "").strip()
+            done_sites = set()
+            for tab in kinds:
+                assigned_col = TASK_SCHEMA[tab][1]
+                for r in tasks.get(tab, []):
+                    if r.get("Mã dự án") != project or r.get(assigned_col) != src_id:
+                        continue
+                    rpid = str(r.get("Mã điểm") or "").strip()
+                    if rpid not in sites:
+                        continue
+                    st_txt = str(r.get("Trạng thái") or "").strip()
+                    if str(r.get("Mã báo cáo") or "").strip() or st_txt.startswith("Đã "):
+                        done_sites.add(rpid)
+            undone_sites = [pid for pid in sites if pid not in done_sites]
+            pick_undone = st.checkbox(
+                f"☑️ Chọn tất cả {len(undone_sites)} điểm CHƯA hoàn thành "
+                f"(tự giữ nguyên {len(done_sites)} điểm đã hoàn thành)",
+                key=f"team_change_undone_{project}_{src_id}_{mode}",
             )
             chosen=st.multiselect(
                 "5. Tìm và chọn các điểm cần thu hồi / giao lại",
                 sites,
-                default=(sites if pick_all_sites else []),
+                default=(undone_sites if pick_undone else []),
                 format_func=lambda pid:
-                    f"{locs.get((project,pid),pid)} • {pid}",
+                    f"{locs.get((project,pid),pid)} • {pid}"
+                    + (" • [Đã làm]" if pid in done_sites else " • [Chưa xong]"),
                 placeholder="Gõ tên điểm hoặc mã điểm để tìm...",
-                key=f"team_change_sites_{project}_{source['Mã đội']}_{mode}_{int(pick_all_sites)}")
+                key=f"team_change_sites_{project}_{src_id}_{mode}_{int(pick_undone)}")
             if transfer:
                 destinations=[t for t in candidates
                               if t["Mã đội"]!=source["Mã đội"]
