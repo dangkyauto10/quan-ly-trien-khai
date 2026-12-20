@@ -3297,6 +3297,159 @@ def teams_and_approval():
                 display_centered_table(table_rows, hide_index=True, use_container_width=True)
                 if len(matched_sites) > 30:
                     st.caption(f"Đang hiển thị 30/{len(matched_sites)} điểm khớp. Nhập từ khóa chi tiết hơn để lọc hẹp.")
+                # Quick 1-click revoke for any assigned sites found right here
+                assigned_opts = [
+                    r for r in table_rows
+                    if r["Đội Vận chuyển (VC)"] != "Chưa giao"
+                    or r["Đội Lắp đặt (KTV)"] != "Chưa giao"
+                ]
+                if assigned_opts:
+                    st.markdown("---") if False else st.caption(
+                        "Thu hồi nhanh các điểm đang bị kẹt ngay tại đây (không cần tìm từng đội cũ):"
+                    )
+                    pick_labels = [
+                        f"{r['Tên điểm']} • {r['Mã điểm']} (VC: {r['Đội Vận chuyển (VC)']} | LĐ: {r['Đội Lắp đặt (KTV)']})"
+                        for r in assigned_opts
+                    ]
+                    picked_idx = st.multiselect(
+                        "Chọn điểm cần thu hồi nhanh về chờ cấp lại",
+                        list(range(len(assigned_opts))),
+                        format_func=lambda idx: pick_labels[idx],
+                        key="quick_revoke_sites_pick",
+                    )
+                    if picked_idx:
+                        q_reason = st.text_input(
+                            "Lý do thu hồi nhanh (bắt buộc)",
+                            value="ADMIN thu hồi nhanh để phân bổ lại cho đội mới",
+                            key="quick_revoke_reason",
+                        )
+                        q_ack = st.checkbox(
+                            "Tôi (ADMIN) xác nhận thu hồi cả VC & LĐ của các điểm đã chọn (giữ nguyên chứng từ gốc và KHO_PHAN_BO).",
+                            key="quick_revoke_ack",
+                        )
+                        if st.button(
+                            "⚡ THU HỒI NHANH VỀ CHỜ CẤP LẠI",
+                            type="primary",
+                            use_container_width=True,
+                            disabled=not (q_ack and q_reason.strip()),
+                            key="quick_revoke_commit",
+                        ):
+                            try:
+                                read_sheet.clear()
+                                live_vc = read_sheet_live("VAN_CHUYEN")
+                                live_ld = read_sheet_live("LAP_DAT")
+                                live_hubs = read_sheet_live("BAN_GIAO_TAP_KET")
+                                live_regs = read_sheet_live("DANG_KY_THANH_VIEN")
+                                target_pairs = {
+                                    (assigned_opts[i]["Dự án"], assigned_opts[i]["Mã điểm"])
+                                    for i in picked_idx
+                                }
+                                target_pids_by_proj = {}
+                                for prj, pid in target_pairs:
+                                    target_pids_by_proj.setdefault(prj, set()).add(pid)
+                                ts = now()
+                                uname = auth()["username"]
+                                tag = f"[ADMIN thu hồi nhanh {ts} bởi {uname}] {q_reason.strip()}"
+                                sheetnames = ["VAN_CHUYEN", "LAP_DAT", "BAN_GIAO_TAP_KET",
+                                              "DANG_KY_THANH_VIEN", "NHAT_KY_HE_THONG"]
+                                sids = {tab: sheet(tab).id for tab in sheetnames}
+                                reqs = []
+                                task_cnt = 0
+                                hub_cnt = 0
+                                touched_teams = set()
+
+                                for tab, rows_live, owner_col in (
+                                    ("VAN_CHUYEN", live_vc, "Mã đội VC"),
+                                    ("LAP_DAT", live_ld, "Mã đội KTV"),
+                                ):
+                                    for r in rows_live:
+                                        key_pair = (str(r.get("Mã dự án") or "").strip(),
+                                                    str(r.get("Mã điểm") or "").strip())
+                                        if key_pair not in target_pairs:
+                                            continue
+                                        old_owner = str(r.get(owner_col) or "").strip()
+                                        if not old_owner:
+                                            continue
+                                        ridx = r.get("_row")
+                                        if not isinstance(ridx, int) or ridx < 2:
+                                            continue
+                                        touched_teams.add((key_pair[0], old_owner))
+                                        reqs.append(_admin_cell_req(sids[tab], ridx, 6, ""))
+                                        old_note = str(r.get("Ghi chú") or "")
+                                        reqs.append(_admin_cell_req(
+                                            sids[tab], ridx, 13, (old_note + " | " + tag).strip(" |")
+                                        ))
+                                        task_cnt += 1
+
+                                for r in live_hubs:
+                                    key_pair = (str(r.get("Mã dự án") or "").strip(),
+                                                str(r.get("Mã điểm") or "").strip())
+                                    if key_pair not in target_pairs:
+                                        continue
+                                    if str(r.get("Trạng thái") or "").strip() != _ADMIN_OVERRIDE_HUB_STATUS_ACTIVE:
+                                        continue
+                                    ridx = r.get("_row")
+                                    if not isinstance(ridx, int) or ridx < 2:
+                                        continue
+                                    old_note = str(r.get("Ghi chú") or "")
+                                    reqs.append(_admin_cell_req(
+                                        sids["BAN_GIAO_TAP_KET"], ridx, 18,
+                                        _ADMIN_OVERRIDE_HUB_STATUS_REVOKED
+                                    ))
+                                    reqs.append(_admin_cell_req(
+                                        sids["BAN_GIAO_TAP_KET"], ridx, 19,
+                                        (old_note + " | " + tag).strip(" |")
+                                    ))
+                                    hub_cnt += 1
+
+                                for r in live_regs:
+                                    ridx = r.get("_row")
+                                    if not isinstance(ridx, int) or ridx < 2:
+                                        continue
+                                    rproj = str(r.get("Mã dự án đăng ký") or "").strip()
+                                    if rproj not in target_pids_by_proj:
+                                        continue
+                                    drop_pids = target_pids_by_proj[rproj]
+                                    for _, (col_idx, field) in _ADMIN_REG_RIGHT_COLS.items():
+                                        cur_ids = set(site_ids(r.get(field)))
+                                        if not (cur_ids & drop_pids):
+                                            continue
+                                        new_ids = sorted(cur_ids - drop_pids)
+                                        reqs.append(_admin_cell_req(
+                                            sids["DANG_KY_THANH_VIEN"], ridx, col_idx, ", ".join(new_ids)
+                                        ))
+                                        if r.get("Mã đội được gán"):
+                                            touched_teams.add((rproj, str(r.get("Mã đội được gán")).strip()))
+
+                                if not reqs:
+                                    st.info("Các điểm đã chọn hiện đều đang trống, không có nhiệm vụ cần thu hồi.")
+                                else:
+                                    detail = (
+                                        f"Thu hồi nhanh {len(target_pairs)} điểm: "
+                                        f"{', '.join(p for _, p in sorted(target_pairs))}; "
+                                        f"Nhiệm vụ gỡ: {task_cnt}; Biên bản tập kết cập nhật: {hub_cnt}; "
+                                        f"Đội cũ liên quan: {', '.join(f'{t}({pr})' for pr, t in sorted(touched_teams))}; "
+                                        f"Lý do: {q_reason.strip()}"
+                                    )
+                                    reqs.append(_admin_append_req(
+                                        sids["NHAT_KY_HE_THONG"],
+                                        [ts, uname, "ADMIN", "ADMIN THU HỒI NHANH ĐIỂM",
+                                         "PHAN_CONG_DOI", f"{len(target_pairs)}_DIEM", "OK", detail],
+                                    ))
+                                    client()[0].batch_update({"requests": reqs})
+                                    read_sheet.clear()
+                                    st.success(
+                                        f"✅ Đã thu hồi nhanh {len(target_pairs)} điểm "
+                                        f"({task_cnt} nhiệm vụ VC/LĐ, {hub_cnt} dòng biên bản tập kết). "
+                                        "Anh có thể duyệt cấp ngay cho đội mới!"
+                                    )
+                                    st.rerun()
+                            except Exception as exc:
+                                read_sheet.clear()
+                                st.error(
+                                    "Chưa xác nhận được thu hồi nhanh (" + type(exc).__name__ + "). "
+                                    "KHÔNG bấm lại ngay; kiểm tra VAN_CHUYEN, LAP_DAT, BAN_GIAO_TAP_KET."
+                                )
     render_pending_approvals(
         read_sheet=read_sheet, sheet=sheet, client=client, auth=auth,
         audit=audit, lookup=lookup, sheet_datetime_serial=sheet_datetime_serial,
