@@ -3026,10 +3026,9 @@ def team_reassignment_admin():
             st.success(notice)
         teams=[r for r in read_sheet("QUAN_LY_DOI")
                if r.get("Mã đội") and r.get("Mã dự án")
-               and r.get("Trạng thái")=="Hoạt động"
                and allowed_modes(r)]
         if not teams:
-            st.info("Chưa có đội VC/KTV đang hoạt động.")
+            st.info("Chưa có đội VC/KTV trong dự án.")
             return
         projects=sorted(set(r["Mã dự án"] for r in teams))
         project=st.selectbox("1. Dự án",projects,key="team_change_project")
@@ -3037,7 +3036,9 @@ def team_reassignment_admin():
         source=st.selectbox("2. Đội đang phụ trách",
                             candidates,
                             format_func=lambda t:t.get("Tên đội/đội trưởng",t["Mã đội"])
-                            +" • "+t.get("Loại nhiệm vụ",""),
+                            +" • "+t.get("Loại nhiệm vụ","")
+                            +("" if t.get("Trạng thái")=="Hoạt động"
+                              else f" • [{t.get('Trạng thái','Tạm khóa')}]"),
                             key=f"team_change_source_{project}")
         actions=("Thu hồi – trả nhiệm vụ về chờ cấp lại",
                  "Giao lại trực tiếp cho đội khác",
@@ -3090,6 +3091,7 @@ def team_reassignment_admin():
             if transfer:
                 destinations=[t for t in candidates
                               if t["Mã đội"]!=source["Mã đội"]
+                              and t.get("Trạng thái")=="Hoạt động"
                               and mode in allowed_modes(t)]
                 if not destinations:
                     st.warning("Chưa có đội khác cùng dự án, đúng chuyên môn "
@@ -3104,6 +3106,13 @@ def team_reassignment_admin():
             if not chosen:
                 st.info("Chọn một hoặc nhiều điểm để xem nhiệm vụ được phép chuyển.")
                 return
+        if source.get("Trạng thái") != "Hoạt động":
+            _render_admin_override_ui(
+                project, source, chosen, mode, tasks, hubs,
+                registrations, target, suspend, transfer,
+                f"Đội nguồn đang ở trạng thái '{source.get('Trạng thái','Tạm khóa')}'. "
+                "Dùng quyền ADMIN đối soát bên dưới để thu hồi/chuyển giao các điểm còn lại.")
+            return
         try:
             planned=team_change_plan(
                 source,chosen,mode,tasks,hubs,
@@ -3238,6 +3247,56 @@ def teams_and_approval():
                 "Với đội mới có liên kết, khi xóa hồ sơ app sẽ tự ngừng "
                 "tài khoản và gỡ các nhiệm vụ CHƯA thực hiện lúc ADMIN "
                 "mở/làm mới app. Phân bổ kho cho xã vẫn giữ nguyên.")
+    with st.expander("🔎 TRA CỨU NHANH ĐIỂM (MÃ DD-... / TÊN ĐIỂM -> ĐỘI ĐANG GIỮ)", expanded=False):
+        q_site = st.text_input(
+            "Nhập mã điểm (ví dụ DD-42C2DC3B7DAB) hoặc tên xã/phường/đơn vị",
+            placeholder="Gõ mã DD-... hoặc tên điểm cần tra cứu...",
+            key="admin_quick_site_lookup",
+        ).strip().lower()
+        if q_site:
+            all_sites = read_sheet("DANH_SACH_DIEM")
+            all_teams_lu = read_sheet("QUAN_LY_DOI")
+            team_names = {
+                str(t.get("Mã đội") or "").strip(): (
+                    f"{t.get('Tên đội/đội trưởng', t.get('Mã đội', ''))} ({t.get('Mã đội', '')})"
+                )
+                for t in all_teams_lu if t.get("Mã đội")
+            }
+            vc_lu = read_sheet("VAN_CHUYEN")
+            ld_lu = read_sheet("LAP_DAT")
+            matched_sites = [
+                r for r in all_sites
+                if q_site in str(r.get("Mã điểm") or "").lower()
+                or q_site in str(r.get("Tên xã/phường/đơn vị") or "").lower()
+            ]
+            if not matched_sites:
+                st.info("Không tìm thấy điểm nào khớp với từ khóa.")
+            else:
+                table_rows = []
+                for s in matched_sites[:30]:
+                    proj = str(s.get("Mã dự án") or "").strip()
+                    pid = str(s.get("Mã điểm") or "").strip()
+                    sname = str(s.get("Tên xã/phường/đơn vị") or pid).strip()
+                    vc_owners = sorted({
+                        team_names.get(str(r.get("Mã đội VC") or "").strip(), str(r.get("Mã đội VC") or "").strip())
+                        for r in vc_lu
+                        if r.get("Mã dự án") == proj and r.get("Mã điểm") == pid and r.get("Mã đội VC")
+                    })
+                    ld_owners = sorted({
+                        team_names.get(str(r.get("Mã đội KTV") or "").strip(), str(r.get("Mã đội KTV") or "").strip())
+                        for r in ld_lu
+                        if r.get("Mã dự án") == proj and r.get("Mã điểm") == pid and r.get("Mã đội KTV")
+                    })
+                    table_rows.append({
+                        "Dự án": proj,
+                        "Mã điểm": pid,
+                        "Tên điểm": sname,
+                        "Đội Vận chuyển (VC)": ", ".join(vc_owners) if vc_owners else "Chưa giao",
+                        "Đội Lắp đặt (KTV)": ", ".join(ld_owners) if ld_owners else "Chưa giao",
+                    })
+                display_centered_table(table_rows, hide_index=True, use_container_width=True)
+                if len(matched_sites) > 30:
+                    st.caption(f"Đang hiển thị 30/{len(matched_sites)} điểm khớp. Nhập từ khóa chi tiết hơn để lọc hẹp.")
     render_pending_approvals(
         read_sheet=read_sheet, sheet=sheet, client=client, auth=auth,
         audit=audit, lookup=lookup, sheet_datetime_serial=sheet_datetime_serial,
