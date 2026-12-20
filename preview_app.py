@@ -3304,7 +3304,7 @@ def teams_and_approval():
                     or r["Đội Lắp đặt (KTV)"] != "Chưa giao"
                 ]
                 if assigned_opts:
-                    st.markdown("---") if False else st.caption(
+                    st.caption(
                         "Thu hồi nhanh các điểm đang bị kẹt ngay tại đây (không cần tìm từng đội cũ):"
                     )
                     pick_labels = [
@@ -3426,9 +3426,9 @@ def teams_and_approval():
                                 else:
                                     detail = (
                                         f"Thu hồi nhanh {len(target_pairs)} điểm: "
-                                        f"{', '.join(p for _, p in sorted(target_pairs))}; "
+                                        + ", ".join(p for _, p in sorted(target_pairs)) + "; "
                                         f"Nhiệm vụ gỡ: {task_cnt}; Biên bản tập kết cập nhật: {hub_cnt}; "
-                                        f"Đội cũ liên quan: {', '.join(f'{t}({pr})' for pr, t in sorted(touched_teams))}; "
+                                        "Đội cũ liên quan: " + ", ".join(str(t) + "(" + str(pr) + ")" for pr, t in sorted(touched_teams)) + "; "
                                         f"Lý do: {q_reason.strip()}"
                                     )
                                     reqs.append(_admin_append_req(
